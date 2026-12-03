@@ -17,12 +17,12 @@ test-matrix:  ## Run the suite on every supported Python version, in Docker
 	docker run --rm onecrawler-test
 
 lint:  ## Report lint and formatting problems without changing anything
-	ruff check .
-	ruff format --check .
+	uv run ruff check .
+	uv run ruff format --check .
 
 format:  ## Apply the fixes lint only reports
-	ruff check --fix .
-	ruff format .
+	uv run ruff check --fix .
+	uv run ruff format .
 
 precommit:  ## Run every pre-commit hook over the whole tree
 	uv run pre-commit run --all-files
