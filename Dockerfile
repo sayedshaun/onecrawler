@@ -46,8 +46,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# libatomic1 is needed by the Node binary bundled with playwright, which
+# install-deps below runs; slim images do not ship it.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    libatomic1 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
