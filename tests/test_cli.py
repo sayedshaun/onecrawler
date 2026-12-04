@@ -115,6 +115,12 @@ class TestCrawl:
         assert settings.browser_settings.headless is False
         assert settings.show_progress is False
 
+    @pytest.mark.parametrize("output_format", ["xml", "xmltei"])
+    def test_format_offers_only_json_and_markdown(self, output_format):
+        result = invoke("crawl", "https://example.com", "-f", output_format)
+
+        assert result.exit_code == 2
+
     def test_no_pages_is_a_failure(self):
         """An unreachable seed only logs a warning; a script must not read the empty
         result as success."""

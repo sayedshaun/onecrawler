@@ -15,6 +15,11 @@ class TestCrawlerSettings:
         assert "--first-only" in first.browser_settings.args
         assert "--first-only" not in second.browser_settings.args
 
+    @pytest.mark.parametrize("output_format", ["xml", "xmltei"])
+    def test_only_json_and_markdown_are_output_formats(self, output_format):
+        with pytest.raises(ValueError, match="scraping_output_format"):
+            crawler_module.Settings(scraping_output_format=output_format)
+
     def test_genai_strategy_requires_genai_settings(self):
         with pytest.raises(ValueError, match="genai settings is required"):
             crawler_module.Settings(scraping_strategy="genai")

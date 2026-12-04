@@ -54,8 +54,6 @@ class Extractor(str, Enum):
 class Format(str, Enum):
     json = "json"
     markdown = "markdown"
-    xml = "xml"
-    xmltei = "xmltei"
 
 
 def _http_url(value: str) -> str:

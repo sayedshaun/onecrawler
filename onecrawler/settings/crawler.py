@@ -41,15 +41,12 @@ class OutputFormat(str, Enum):
     """Output format for scraped content.
 
     Subclasses ``str``, so it's interchangeable with the plain string values
-    (``"markdown"``, ``"json"``, ``"xml"``, ``"xmltei"``) this has always accepted, and
-    passes straight through to ``trafilatura``'s own ``output_format`` argument, which
-    expects these same string values.
+    (``"markdown"``, ``"json"``), and passes straight through to ``trafilatura``'s own
+    ``output_format`` argument, which expects these same string values.
     """
 
     MARKDOWN = "markdown"
     JSON = "json"
-    XML = "xml"
-    XMLTEI = "xmltei"
 
 
 _LINK_EXTRACTION_STRATEGIES = tuple(s.value for s in LinkExtractionStrategy)
@@ -73,7 +70,9 @@ class Settings:
         include_link_patterns (Optional[List[str]]): Wildcard patterns for links to include.
         exclude_link_patterns (Optional[List[str]]): Wildcard patterns for links to exclude.
         scraping_strategy (Literal["heuristic", "genai", "markdownify"]): Strategy for content extraction.
-        scraping_output_format (str): The desired format for scraped data.
+        scraping_output_format (Literal["markdown", "json"]): The format the
+            ``heuristic`` strategy returns. ``markdownify`` always returns markdown and
+            ``genai`` always returns its schema.
         exclude_selectors (Optional[List[str]]): CSS selectors (e.g.
             ``["nav", "footer", ".cookie-banner"]``) to strip before HTML-to-
             Markdown conversion. Applies to the ``markdownify`` and ``genai``
@@ -106,7 +105,7 @@ class Settings:
     exclude_link_patterns: Optional[List[str]] = None
 
     scraping_strategy: Literal["heuristic", "genai", "markdownify"] = "heuristic"
-    scraping_output_format: Literal["markdown", "json", "xml", "xmltei"] = "json"
+    scraping_output_format: Literal["markdown", "json"] = "json"
     exclude_selectors: Optional[List[str]] = None
 
     genai: Optional[LLMSettings] = None
