@@ -1,4 +1,7 @@
-"""The ``onecrawler`` command: crawl, links, sitemap, scrape and install-browser."""
+"""The ``onecrawler`` commands: crawl, links, sitemap, scrape and install-browser.
+
+``extract`` lives in its own module.
+"""
 
 import subprocess
 import sys
@@ -170,6 +173,15 @@ Output = Annotated[
         rich_help_panel=_OUTPUT,
     ),
 ]
+KeepHtml = Annotated[
+    bool,
+    typer.Option(
+        "--html",
+        help="Keep each page's rendered HTML in its result, for [b]onecrawler "
+        "extract[/b] to read later.",
+        rich_help_panel=_OUTPUT,
+    ),
+]
 JsonOutput = Annotated[
     bool,
     typer.Option(
@@ -321,6 +333,7 @@ def crawl(
     output_format: OutputFormat = Format.json,
     exclude_selector: ExcludeSelector = None,
     output: Output = None,
+    keep_html: KeepHtml = False,
     json_output: JsonOutput = False,
     verbose: Verbose = 0,
     quiet: Quiet = False,
@@ -344,6 +357,7 @@ def crawl(
         scraping_strategy=extractor.value,
         scraping_output_format=output_format.value,
         exclude_selectors=exclude_selector,
+        keep_html=keep_html,
     )
     sink = _destination(output, json_output)
     display = _display(sink, quiet, verbose)
@@ -481,6 +495,7 @@ def scrape(
     output_format: OutputFormat = Format.json,
     exclude_selector: ExcludeSelector = None,
     output: Output = None,
+    keep_html: KeepHtml = False,
     json_output: JsonOutput = False,
     verbose: Verbose = 0,
     quiet: Quiet = False,
@@ -500,6 +515,7 @@ def scrape(
         scraping_strategy=extractor.value,
         scraping_output_format=output_format.value,
         exclude_selectors=exclude_selector,
+        keep_html=keep_html,
     )
     sink = _destination(output, json_output)
     display = _display(sink, quiet, verbose)
