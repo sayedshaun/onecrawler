@@ -59,8 +59,8 @@ def _first_line_only(record: logging.LogRecord) -> bool:
     return True
 
 
-# tqdm's partial blocks, from one eighth of a cell to a full one.
-_BLOCKS = " ▏▎▍▌▋▊▉█"
+# A cell fills from the bottom up, empty to full, so the bar edges forward smoothly.
+_CELLS = "⣀⣄⣤⣦⣶⣷⣿"
 
 
 def _clock(seconds: float) -> str:
@@ -73,19 +73,23 @@ def _clock(seconds: float) -> str:
     )
 
 
-def _blocks(fraction: float, width: int) -> str:
-    eighths = int(fraction * width * 8)
-    full, partial = divmod(eighths, 8)
-    bar = "█" * full + (_BLOCKS[partial] if partial and full < width else "")
-    return bar.ljust(width)
+def _dots(fraction: float, width: int) -> Text:
+    steps = len(_CELLS) - 1
+    filled, partial = divmod(int(fraction * width * steps), steps)
+    done = _CELLS[-1] * filled
+    if partial and filled < width:
+        done += _CELLS[partial]
+    return Text.assemble(
+        (done, "magenta"), (_CELLS[0] * (width - len(done)), "bright_black")
+    )
 
 
-class TqdmColumn(ProgressColumn):
-    """Renders a task the way tqdm does: ``75%|███▊   | 9/12 [00:07, 1.40 pages/s]``.
+class DotBarColumn(ProgressColumn):
+    """Renders a task as ``⣿⣿⣿⣦⣀⣀⣀  9/20 [00:07, 1.40 pages/s]``.
 
-    The time remaining (tqdm's ``<00:02``) shows only when ``exact_total`` is set. A
-    crawl's total is the --limit, an upper bound the site may never reach, so a
-    countdown to it would be wrong.
+    The time remaining (``<00:03`` after the elapsed time) shows only when
+    ``exact_total`` is set. A crawl's total is the --limit, an upper bound the site may
+    never reach, so a countdown to it would be wrong.
     """
 
     def __init__(self, unit: str, exact_total: bool, width: int = 30):
@@ -102,14 +106,12 @@ class TqdmColumn(ProgressColumn):
             timing += f"<{_clock(task.time_remaining)}"
         rate = f"{task.speed:.2f}" if task.speed else "?"
 
-        text = Text()
-        text.append(f"{fraction:4.0%}", style="bold")
-        text.append("|")
-        text.append(_blocks(fraction, self.width), style="magenta")
-        text.append("| ")
-        text.append(f"{int(task.completed)}/{int(total)}", style="green")
-        text.append(f" [{timing}, {rate} {self.unit}/s]", style="dim")
-        return text
+        return Text.assemble(
+            _dots(fraction, self.width),
+            "  ",
+            (f"{int(task.completed)}/{int(total)}", "green"),
+            (f" [{timing}, {rate} {self.unit}/s]", "dim"),
+        )
 
 
 class _Recent:
@@ -161,8 +163,8 @@ class Display:
             ]
         else:
             columns = [
-                TextColumn("[bold]{task.description}:"),
-                TqdmColumn(unit, exact_total),
+                TextColumn("[bold]{task.description}"),
+                DotBarColumn(unit, exact_total),
             ]
 
         progress = Progress(*columns, console=console)

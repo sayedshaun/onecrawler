@@ -271,7 +271,7 @@ class TestDisplay:
         assert not display._recent.lines
 
 
-class TestTqdmColumn:
+class TestDotBarColumn:
     def _task(self, completed, total):
         from unittest.mock import MagicMock
 
@@ -279,22 +279,24 @@ class TestTqdmColumn:
         task.time_remaining = 3
         return task
 
-    def test_renders_like_tqdm(self):
-        from onecrawler.cli.display import TqdmColumn
+    def test_renders_a_braille_bar_with_count_and_speed(self):
+        from onecrawler.cli.display import DotBarColumn
 
-        text = TqdmColumn("pages", exact_total=False, width=8).render(self._task(3, 4))
+        text = DotBarColumn("pages", exact_total=False, width=4).render(
+            self._task(1, 2)
+        )
 
-        assert text.plain == " 75%|██████  | 3/4 [00:07, 1.40 pages/s]"
+        assert text.plain == "⣿⣿⣀⣀  1/2 [00:07, 1.40 pages/s]"
 
-    def test_draws_partial_blocks(self):
-        from onecrawler.cli.display import _blocks
+    def test_fills_the_edge_cell_in_steps(self):
+        from onecrawler.cli.display import _dots
 
-        assert _blocks(0.5625, 2) == "█▏"
+        assert _dots(0.25, 2).plain == "⣦⣀"
 
     def test_shows_time_remaining_only_for_an_exact_total(self):
         """A crawl's total is only its --limit; a countdown to it would be wrong."""
-        from onecrawler.cli.display import TqdmColumn
+        from onecrawler.cli.display import DotBarColumn
 
-        text = TqdmColumn("pages", exact_total=True, width=8).render(self._task(3, 4))
+        text = DotBarColumn("pages", exact_total=True, width=4).render(self._task(1, 2))
 
         assert "[00:07<00:03, 1.40 pages/s]" in text.plain
