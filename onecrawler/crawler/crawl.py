@@ -20,7 +20,7 @@ from .link.helper import (
     wildcard_link_match,
 )
 from .navigation import goto
-from .navigator import NavigationPlan, Navigator
+from .navigator import NavigationPlan, Navigator, page_url
 from .pool import BrowserPool, BrowserPoolExhausted
 from .scheduler import BFScheduler
 from .scraper.genai.executor import LLMConfigurationError, LLMStrategy
@@ -376,26 +376,38 @@ class CrawlerRuntime:
             return
 
         if self.listing_pages:
-            await self._follow_page_range(visit, number)
+            await self._follow_page_range(url, visit, number)
             return
 
         # Items go first: they are the results, the listings only lead to more.
         await self._schedule_with_role(visit.items, "item", priority=True)
         await self._schedule_with_role(visit.pages, "listing")
 
-    async def _follow_page_range(self, visit, number: int):
+    async def _follow_page_range(self, url: str, visit, number: int):
         """Keeps the items on the wanted pages of the start listing and follows its next
-        page until the last one; its sub-sections are other lists, left out."""
+        page until the last one; its sub-sections are other lists, left out.
+
+        A list whose page URLs carry the page number is entered at the first page
+        wanted, not walked to it.
+        """
         first, last = self.listing_pages
-        for offset, items in enumerate(visit.batches or [visit.items]):
+        batches = visit.batches or [visit.items]
+        for offset, items in enumerate(batches):
             if first <= number + offset <= last:
                 await self._schedule_with_role(items, "item", priority=True)
 
-        following = number + len(visit.batches or [visit.items])
-        if following <= last:
-            for link in visit.next_page:
-                self._page_numbers.setdefault(link, following)
-            await self._schedule_with_role(visit.next_page, "listing")
+        following = number + len(batches)
+        if following > last or not visit.next_page:
+            return
+        targets = visit.next_page
+        if following < first and len(batches) == 1:
+            jump = page_url(url, visit.next_page[0], number, first)
+            if jump is not None:
+                logger.info("Going straight to page %d: %s", first, jump)
+                targets, following = [jump], first
+        for link in targets:
+            self._page_numbers.setdefault(link, following)
+        await self._schedule_with_role(targets, "listing")
 
     async def _schedule_with_role(self, links, role: str, priority: bool = False):
         for link in links:

@@ -250,6 +250,38 @@ _NO_ANSWER = NavigationPlan(
 _NUMBER = re.compile(r"^\d+$")
 
 
+_DIGITS = re.compile(r"\d+")
+
+
+def page_url(current: str, following: str, number: int, target: int) -> Optional[str]:
+    """The URL of page ``target`` of a list, from page ``number``'s URL and the next
+    page's, or None when they show no page number to change.
+
+    ``/news`` and ``/news/page/2`` give ``/news/page/245``; so do ``/news?page=1`` and
+    ``/news?page=2``. A list that only grows with "load more" has no such URLs.
+    """
+    found = None
+    for match in _DIGITS.finditer(following):
+        if int(match.group()) != number + 1:
+            continue
+        before, after = following[: match.start()], following[match.end() :]
+        this_page = before + str(number) + after
+        # A first page often has no number: the next page's URL is its own with the
+        # page part added after it.
+        added = number == 1 and match.start() >= len(current.rstrip("/"))
+        if _same(this_page, current) or (
+            added and following.startswith(current.rstrip("/"))
+        ):
+            if found is not None:
+                return None  # two numbers fit: no telling which is the page
+            found = before + str(target) + after
+    return found
+
+
+def _same(a: str, b: str) -> bool:
+    return a.rstrip("/") == b.rstrip("/")
+
+
 def url_shape(url: str) -> str:
     """The layout a URL's path suggests: words and numbers by position.
 

@@ -8,7 +8,13 @@ import pytest
 
 from onecrawler.crawler.crawl import CrawlerRuntime
 from onecrawler.crawler.navigator import load_more as load_more_module
-from onecrawler.crawler.navigator import NavigationPlan, Navigator, Visit, url_shape
+from onecrawler.crawler.navigator import (
+    NavigationPlan,
+    Navigator,
+    Visit,
+    page_url,
+    url_shape,
+)
 from onecrawler.crawler.navigator.dom import find, link_urls, parse, skeleton
 from onecrawler.crawler.navigator.load_more import load_more
 from onecrawler.crawler.navigator.plan import problems, read_links
@@ -486,13 +492,32 @@ class TestPageRange:
         items = [u for u, _ in runtime.scheduler.added if runtime._roles[u] == "item"]
         assert items == [f"{SITE}/politics/{n}{i}" for n in (3, 4) for i in (1, 2)]
 
-    async def test_follows_next_pages_to_the_last_one_and_no_sub_sections(self):
+    async def test_goes_straight_to_the_first_page_and_on_to_the_last(self):
+        """Page 2's URL shows where the number goes, so pages 2 to 9 are skipped; sub-
+        sections are other lists and are not followed."""
         navigator = FakeNavigator(_numbered_listing)
-        runtime = _runtime(navigator, listing_pages=(3, 4))
+        runtime = _runtime(navigator, listing_pages=(10, 12))
 
         await self._crawl(runtime)
 
-        assert [url for url, _ in navigator.seen] == [_page(n) for n in (1, 2, 3, 4)]
+        assert [url for url, _ in navigator.seen] == [_page(n) for n in (1, 10, 11, 12)]
+
+    async def test_walks_to_the_first_page_when_urls_have_no_number(self):
+        def listing_with_tokens(url):
+            n = {LIST: 1, f"{LIST}?after=b": 2, f"{LIST}?after=c": 3}[url]
+            following = f"{LIST}?after={'bcd'[n - 1]}"
+            stories = [f"{SITE}/politics/{n}"]
+            return Visit("listing", stories, [following], [following], [stories])
+
+        navigator = FakeNavigator(listing_with_tokens)
+        runtime = _runtime(navigator, listing_pages=(3, 3))
+
+        await self._crawl(runtime)
+
+        assert len(navigator.seen) == 3
+        assert [u for u, _ in runtime.scheduler.added if "after" not in u] == [
+            f"{SITE}/politics/3"
+        ]
 
     async def test_each_load_more_click_is_a_page(self):
         batches = [[f"{SITE}/politics/{n}"] for n in range(1, 6)]
@@ -507,6 +532,22 @@ class TestPageRange:
             (f"{SITE}/politics/3", True),
         ]
         assert navigator.seen == [(LIST, 2)]  # clicked through to page 3 only
+
+
+class TestPageUrls:
+    @pytest.mark.parametrize(
+        "current, following, number, expected",
+        [
+            (f"{SITE}/news", f"{SITE}/news/page/2", 1, f"{SITE}/news/page/245"),
+            (f"{SITE}/news/", f"{SITE}/news/page/2/", 1, f"{SITE}/news/page/245/"),
+            (f"{SITE}/news/page/7", f"{SITE}/news/page/8", 7, f"{SITE}/news/page/245"),
+            (f"{SITE}/news", f"{SITE}/news?page=2", 1, f"{SITE}/news?page=245"),
+            (f"{SITE}/news", f"{SITE}/news?after=t3_x", 1, None),
+            (f"{SITE}/2024/news", f"{SITE}/2024/news/419608", 1, None),
+        ],
+    )
+    def test_page_numbers_in_urls_are_found(self, current, following, number, expected):
+        assert page_url(current, following, number, 245) == expected
 
 
 class TestLoadMoreBatches:
