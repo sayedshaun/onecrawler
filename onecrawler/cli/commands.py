@@ -8,7 +8,7 @@ import sys
 from contextlib import aclosing
 from enum import Enum
 from pathlib import Path
-from typing import Annotated, AsyncIterator, Callable, List, Optional
+from typing import Annotated, AsyncIterator, Callable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import typer
@@ -280,6 +280,32 @@ LoadMore = Annotated[
 ]
 
 
+def _page_range(value: Optional[str]) -> Optional[Tuple[int, int]]:
+    if value is None:
+        return None
+    first, _, last = value.partition("-")
+    try:
+        pages = (int(first), int(last or first))
+    except ValueError:
+        raise typer.BadParameter("give pages as FIRST-LAST, e.g. 10-15") from None
+    if not 1 <= pages[0] <= pages[1]:
+        raise typer.BadParameter("pages count from 1, first before last: e.g. 10-15")
+    return pages
+
+
+Pages = Annotated[
+    Optional[str],
+    typer.Option(
+        "--pages",
+        metavar="FIRST-LAST",
+        help="With --ai-model, keep only the stories on these pages of the list, "
+        "e.g. 10-15; each [b]load more[/b] click counts as a page.",
+        rich_help_panel=_NAVIGATE,
+        show_default=False,
+    ),
+]
+
+
 def _navigator(
     model: Optional[str], base_url: Optional[str], api_key: Optional[str]
 ) -> Optional[LLMSettings]:
@@ -407,6 +433,7 @@ def crawl(
     ai_base_url: NavigateBaseUrl = None,
     ai_api_key: NavigateApiKey = None,
     load_more: LoadMore = 20,
+    pages: Pages = None,
 ) -> None:
     """Crawl a site from URL and extract the content of each page.
 
@@ -430,6 +457,7 @@ def crawl(
         keep_html=keep_html,
         navigator=_navigator(ai_model, ai_base_url, ai_api_key),
         max_load_more=load_more,
+        listing_pages=_page_range(pages),
     )
     sink = _destination(output, json_output)
     display = _display(sink, quiet, verbose)

@@ -140,6 +140,17 @@ class TestCrawl:
         assert settings.navigator.provider_kwargs == {"temperature": 0}
         assert settings.max_load_more == 5
 
+    def test_pages_takes_a_range(self):
+        invoke("crawl", "https://example.com", "--ai-model", "m", "--pages", "10-15")
+
+        assert FakeEngine.seen_settings.listing_pages == (10, 15)
+
+    @pytest.mark.parametrize("pages", ["15-10", "0-3", "ten"])
+    def test_pages_rejects_a_bad_range(self, pages):
+        result = invoke("crawl", "https://example.com", "--pages", pages)
+
+        assert result.exit_code == 2
+
     def test_without_ai_model_every_link_is_followed(self):
         invoke("crawl", "https://example.com")
 
