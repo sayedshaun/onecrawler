@@ -102,6 +102,7 @@ class Scraper(BaseEngine):
                 provider_kwargs=self.settings.genai.provider_kwargs,
                 timeout=self.settings.genai.timeout,
                 think=self.settings.genai.think,
+                extraction=self.settings.genai.extraction,
                 exclude_selectors=self.settings.exclude_selectors,
                 browser=self.browser,
             )

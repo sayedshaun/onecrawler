@@ -41,6 +41,13 @@ class LLMSettings:
             because thinking breaks structured output on Ollama (it returns an
             empty response) and makes free-form calls very slow. Ignored by the
             OpenAI and Gemini providers.
+        extraction (Literal["per_page", "rules"]): How pages are extracted.
+            ``"per_page"`` sends every page to the model. ``"rules"`` has the model
+            write XPath rules from the first page of each site, checks them against
+            its own extraction of that page, and extracts later pages of the same
+            template with the rules alone; a page they do not fit goes to the model.
+            ``output_schema`` must then be made of text, number, URL or date fields
+            and lists of objects made of those.
     """
 
     provider: Literal["google", "openai", "ollama"]
@@ -51,3 +58,4 @@ class LLMSettings:
     provider_kwargs: Optional[dict[str, Any]] = None
     timeout: Optional[float] = None
     think: bool = False
+    extraction: Literal["per_page", "rules"] = "per_page"

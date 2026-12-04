@@ -3,26 +3,18 @@ import logging
 from typing import TYPE_CHECKING, Any, List, Optional
 
 import html_to_markdown as htm
-import httpx
 
+from .calls import LLMConfigurationError, ask
 from .model import ModelManager
 from .prompt import HIDDEN_SELECTORS, PAGE_PROMPT, SYSTEM_PROMPT
+from .rules import RuleExtractor, RuleLearner, UnsupportedSchema, plan
 
 if TYPE_CHECKING:
     from ....browser import GoogleChrome
 
 logger = logging.getLogger(__name__)
 
-# Statuses no retry can fix: a wrong key, a key without access, a wrong model or URL.
-_CONFIGURATION_STATUSES = {401, 403, 404}
-
-
-class LLMConfigurationError(RuntimeError):
-    """The LLM provider refused the request in a way no retry can fix.
-
-    Raised instead of skipping the page: every other page would fail the same way, so
-    a crawl should stop and say why rather than finish with no results.
-    """
+__all__ = ["LLMConfigurationError", "LLMStrategy"]
 
 
 class LLMStrategy:
@@ -39,6 +31,9 @@ class LLMStrategy:
 
     Pass ``exclude_selectors`` (e.g. ``["nav", "footer", ".cookie-banner"]``)
     to deterministically strip known chrome before conversion, at no LLM cost.
+
+    With ``extraction="rules"``, pages go through a ``RuleExtractor`` instead: rules
+    the model learns once per site, with this pipeline as their fallback.
     """
 
     def __init__(
@@ -54,6 +49,7 @@ class LLMStrategy:
         browser: Optional["GoogleChrome"] = None,
         think: bool = False,
         exclude_selectors: Optional[List[str]] = None,
+        extraction: str = "per_page",
     ):
         self.browser = browser
         self.max_retries = max_retries
@@ -72,6 +68,28 @@ class LLMStrategy:
             bullets="-",
             exclude_selectors=HIDDEN_SELECTORS + list(exclude_selectors or []),
         )
+        self.rules = self._rule_extractor(extraction, output_schema)
+
+    def _rule_extractor(
+        self, extraction: str, schema: Optional[Any]
+    ) -> Optional[RuleExtractor]:
+        if extraction == "per_page" or schema is None:
+            return None
+        if extraction != "rules":
+            raise ValueError(
+                f"Unknown extraction {extraction!r}; use 'per_page' or 'rules'"
+            )
+        try:
+            schema_plan = plan(schema)
+        except UnsupportedSchema as exc:
+            logger.warning("Extracting every page with the model: %s", exc)
+            return None
+        return RuleExtractor(
+            RuleLearner(self.llm, schema, schema_plan),
+            schema,
+            schema_plan,
+            per_page=self._extract_per_page,
+        )
 
     async def initialize(self) -> None:
         # Retained for API compatibility with the Crawler's start() flow.
@@ -83,6 +101,17 @@ class LLMStrategy:
             logger.warning("LLMStrategy.extract: schema is missing")
             return None
 
+        if self.rules is None:
+            return await self._extract_per_page(url, html)
+
+        page_html = html if html is not None else await self._fetch_html(url)
+        if not page_html:
+            return None
+        return await self.rules.extract(url, page_html)
+
+    async def _extract_per_page(
+        self, url: str, html: Optional[str] = None
+    ) -> Optional[Any]:
         # A caller-supplied `html` is reused across every retry; only
         # self-fetched HTML is re-fetched on each attempt.
         prefetched = html
@@ -162,23 +191,8 @@ class LLMStrategy:
         schema = self.llm.schema
         prompt = self._build_prompt(markdown)
 
-        try:
-            response = await self.llm.generate(
-                prompt, schema=schema, system=SYSTEM_PROMPT
-            )
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            if status in _CONFIGURATION_STATUSES:
-                raise LLMConfigurationError(
-                    f"The LLM provider refused the request with {status} "
-                    f"{exc.response.reason_phrase}; check api_key, model_name and "
-                    "base_url"
-                ) from exc
-            logger.warning("LLM extraction failed: %s", exc)
-            return None
-        except Exception as exc:
-            logger.warning("LLM extraction failed: [%s] %s", type(exc).__name__, exc)
-            logger.debug("LLM extraction failure detail", exc_info=True)
+        response = await ask(self.llm, prompt, schema, SYSTEM_PROMPT)
+        if response is None:
             return None
 
         with contextlib.suppress(Exception):
@@ -186,4 +200,6 @@ class LLMStrategy:
         return response
 
     async def close(self) -> None:
+        if self.rules is not None:
+            logger.info("GenAI extraction: %s", self.rules.summary())
         await self.llm.close()
