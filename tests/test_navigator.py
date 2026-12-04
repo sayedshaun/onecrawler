@@ -455,6 +455,19 @@ class TestCrawlingByThePlan:
         assert followed == [LIST]
         assert runtime.navigator is None
 
+    async def test_with_a_page_range_no_plan_stops_the_crawl(self):
+        runtime = _runtime(FakeNavigator(None), listing_pages=(245, 250))
+        followed = []
+
+        async def follow_every_link(url, page):
+            followed.append(url)
+
+        runtime._follow_every_link = follow_every_link
+
+        await runtime._navigate(LIST, page=None)
+
+        assert followed == runtime.scheduler.added == []
+
     async def test_a_listed_page_that_is_neither_is_skipped(self):
         runtime = _runtime(FakeNavigator(Visit("other")))
         runtime._roles[f"{SITE}/login"] = "listing"

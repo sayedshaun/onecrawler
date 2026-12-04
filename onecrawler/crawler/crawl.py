@@ -363,6 +363,15 @@ class CrawlerRuntime:
         if visit is None or visit.kind == "other":
             # Only the start page has no role: with no plan for it, the crawl would
             # end there.
+            if role is None and self.listing_pages:
+                # Every link would bring the whole site, not the pages asked for.
+                logger.error(
+                    "No crawl plan for %s, so pages %d to %d of its list cannot be "
+                    "found; stopping",
+                    url,
+                    *self.listing_pages,
+                )
+                return
             if role is None:
                 logger.warning(
                     "No crawl plan for %s; following every link instead", url
