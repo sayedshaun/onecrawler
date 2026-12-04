@@ -34,7 +34,12 @@ dependencies = [
     "lxml>=5.4.0",
     "httpx>=0.28.1",
     "html-to-markdown>=3.8.0",
+    "typer>=0.29",
+    "rich>=15",
 ]
+
+[project.scripts]
+onecrawler = "onecrawler.cli:main"
 
 [project.optional-dependencies]
 dev = [
