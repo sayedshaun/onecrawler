@@ -84,6 +84,14 @@ class Settings:
             turn it on to run ``Extractor`` over the results later, which reads
             values (link titles, class names) that text and Markdown drop.
         genai (Optional[LLMSettings]): Configuration for AI-powered scraping.
+        navigator (Optional[LLMSettings]): A model to plan the crawl with. It is
+            asked, once per kind of listing page, which links are the items to keep,
+            which link is the next page, which control loads more, and which links
+            lead to more of the list; the crawl then follows that plan without it.
+            ``output_schema`` is not used. ``None`` (the default) follows every
+            link.
+        max_load_more (int): Clicks on a listing page's "load more" control, at
+            most, when a navigator found one.
         concurrency (int): Number of concurrent workers/pages.
         max_retries (int): Number of retries for failed requests/actions.
         request_timeout (int): Timeout for requests in seconds.
@@ -115,6 +123,8 @@ class Settings:
     keep_html: bool = False
 
     genai: Optional[LLMSettings] = None
+    navigator: Optional[LLMSettings] = None
+    max_load_more: int = 20
 
     concurrency: int = 10
     max_retries: int = 2

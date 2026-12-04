@@ -49,7 +49,7 @@ class LinkSpider:
         self.base_netloc = parsed.netloc.lower()
         self._same_origin_cache.clear()
 
-    def _same_origin(self, link: str) -> bool:
+    def same_origin(self, link: str) -> bool:
         cached = self._same_origin_cache.get(link)
         if cached is not None:
             return cached
@@ -71,5 +71,5 @@ class LinkSpider:
         return [
             urldefrag(link).url
             for link in raw
-            if isinstance(link, str) and self._same_origin(link)
+            if isinstance(link, str) and self.same_origin(link)
         ]

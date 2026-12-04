@@ -90,6 +90,7 @@ class TestPipeline:
         self.mock_settings.exclude_link_patterns = None
         self.mock_settings.scraping_strategy = "heuristic"
         self.mock_settings.genai = None
+        self.mock_settings.navigator = None
         self.mock_settings.max_retries = 2
         self.mock_settings.human_behavior_settings = (
             self.simulation_settings_module.HumanBehaviorSettings()

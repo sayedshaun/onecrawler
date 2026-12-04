@@ -1,0 +1,407 @@
+"""AI navigation: reading a plan's links, checking it by its effect, clicking "load
+more", and the crawl keeping items and following listings by it."""
+
+import asyncio
+import types
+
+import pytest
+
+from onecrawler.crawler.crawl import CrawlerRuntime
+from onecrawler.crawler.navigator import load_more as load_more_module
+from onecrawler.crawler.navigator import NavigationPlan, Navigator, Visit, url_shape
+from onecrawler.crawler.navigator.dom import find, link_urls, parse, skeleton
+from onecrawler.crawler.navigator.load_more import load_more
+from onecrawler.crawler.navigator.plan import problems, read_links
+
+SITE = "https://news.test"
+LIST = f"{SITE}/politics"
+
+
+def same_site(url: str) -> bool:
+    return url.startswith(SITE)
+
+
+def listing(first: int = 1, count: int = 5, more: bool = True) -> str:
+    cards = "".join(
+        f'<li class="card big"><a href="/politics/{n}">Story {n}</a></li>'
+        for n in range(first, first + count)
+    )
+    button = '<button class="btn more">More</button>' if more else ""
+    return (
+        "<html><head><script>x()</script></head><body>"
+        '<header><a href="/">Home</a></header>'
+        f'<main><ul class="stories">{cards}</ul>{button}'
+        '<nav class="pager"><a class="next" href="/politics?page=2">2</a></nav></main>'
+        '<aside><a href="/sports/9">Elsewhere</a></aside>'
+        '<a href="https://ads.test/x">Ad</a></body></html>'
+    )
+
+
+GOOD = NavigationPlan(
+    page_kind="listing",
+    item_links="//ul[contains(@class, 'stories')]//a",
+    next_page="//a[@class='next']",
+    load_more="//button[contains(@class, 'more')]",
+    listing_links="",
+)
+
+
+class TestReadingThePage:
+    def test_the_skeleton_drops_code_and_chrome_but_keeps_the_pager(self):
+        result = skeleton(listing(), budget=10_000)
+
+        assert "x()" not in result
+        assert "Home" not in result
+        assert 'class="next"' in result
+        assert 'href="/politics/1"' in result
+
+    def test_links_come_from_links_cards_or_hrefs(self):
+        tree = parse(
+            '<div class="card"><a href="/a">A</a></div>'
+            '<a href="/b"><div class="card">B</div></a>'
+            '<a href="#top">Top</a><a href="javascript:void(0)">JS</a>'
+        )
+
+        found = find(tree, "//div[@class='card']") + find(tree, "//a/@href")
+
+        assert link_urls(found, SITE) == [f"{SITE}/a", f"{SITE}/b"]
+
+    def test_a_class_written_as_the_whole_class_list_still_matches(self):
+        tree = parse(listing())
+
+        assert len(find(tree, "//li[@class='card']")) == 5
+
+    def test_a_plan_reads_only_same_site_links_and_keeps_roles_apart(self):
+        found = read_links(GOOD, listing(), LIST, same_site)
+
+        assert found.items == [f"{SITE}/politics/{n}" for n in range(1, 6)]
+        assert found.next_page == [f"{SITE}/politics?page=2"]
+        assert found.has_load_more is True
+
+    def test_problems_name_the_part_that_found_nothing(self):
+        plan = GOOD.model_copy(update={"item_links": "//ol//a", "listing_links": "//x"})
+
+        issues = problems(plan, read_links(plan, listing(), LIST, same_site))
+
+        assert [issue.split()[0] for issue in issues] == ["item_links", "listing_links"]
+
+    def test_pages_of_one_list_share_a_shape(self):
+        assert url_shape(LIST) == url_shape(f"{SITE}/sports?page=3") == "/w"
+        assert url_shape(f"{SITE}/politics/bnp/419608") == "/w/w/n"
+
+
+class FakeLocator:
+    def __init__(self, page, xpath):
+        self.page, self.xpath = page, xpath
+
+    async def count(self):
+        return len(parse(self.page.html).xpath(self.xpath))
+
+    @property
+    def last(self):
+        return self
+
+    async def scroll_into_view_if_needed(self, timeout=None):
+        pass
+
+    async def click(self, timeout=None):
+        self.page.clicks += 1
+        self.page.on_click(self.page)
+
+
+class FakePage:
+    """A browser page whose clicks run ``on_click`` on it."""
+
+    def __init__(self, html, url=LIST, on_click=lambda page: None):
+        self.html, self.url, self.on_click, self.clicks = html, url, on_click, 0
+        self.visited = []
+
+    async def content(self):
+        return self.html
+
+    def locator(self, selector):
+        return FakeLocator(self, selector.removeprefix("xpath="))
+
+    async def wait_for_load_state(self, *args, **kwargs):
+        pass
+
+    async def goto(self, url):
+        self.visited.append(url)
+        self.url = url
+
+
+def loads_five_more(limit: int = 15):
+    def on_click(page):
+        shown = page.html.count('class="card big"')
+        if shown < limit:
+            page.html = listing(count=shown + 5, more=shown + 5 < limit)
+
+    return on_click
+
+
+@pytest.fixture(autouse=True)
+def no_settling(monkeypatch):
+    monkeypatch.setattr(load_more_module, "SETTLE_SECONDS", 0)
+
+
+def _items(html):
+    return read_links(GOOD, html, LIST, same_site).items
+
+
+class TestLoadMore:
+    async def test_clicks_until_a_click_adds_nothing(self):
+        page = FakePage(listing(), on_click=loads_five_more())
+
+        result = await load_more(page, LIST, GOOD.load_more, _items, 10, wanted=100)
+
+        assert len(result.items) == 15
+        assert result.clicks == 2  # the button is gone after the third batch
+
+    async def test_stops_once_enough_items_are_on_the_page(self):
+        page = FakePage(listing(), on_click=loads_five_more(limit=50))
+
+        result = await load_more(page, LIST, GOOD.load_more, _items, 10, wanted=8)
+
+        assert (len(result.items), result.clicks) == (10, 1)
+
+    async def test_a_click_that_leaves_the_page_is_undone(self):
+        def navigate(page):
+            page.url = f"{SITE}/politics?page=2"
+
+        page = FakePage(listing(), on_click=navigate)
+
+        result = await load_more(page, LIST, GOOD.load_more, _items, 10, wanted=100)
+
+        assert result.left_page == f"{SITE}/politics?page=2"
+        assert page.visited == [LIST]
+
+
+class FakeLLM:
+    async def close(self):
+        pass
+
+
+def _navigator(*plans) -> Navigator:
+    navigator = Navigator(FakeLLM(), max_load_more=5)
+    replies = list(plans)
+
+    async def ask(prompt):
+        navigator.calls += 1
+        return replies.pop(0)
+
+    navigator._ask = ask
+    return navigator
+
+
+class TestNavigator:
+    async def test_one_plan_serves_every_page_of_its_shape(self):
+        navigator = _navigator(GOOD)
+
+        first = await navigator.visit(
+            FakePage(listing(), on_click=loads_five_more()), LIST, same_site, 3
+        )
+        second = await navigator.visit(
+            FakePage(listing(first=20), url=f"{SITE}/sports"),
+            f"{SITE}/sports",
+            same_site,
+            3,
+        )
+
+        assert first.kind == second.kind == "listing"
+        assert second.items[0] == f"{SITE}/politics/20"
+        assert navigator.calls == 1
+
+    async def test_the_learning_click_must_load_items(self):
+        """A "load more" that adds nothing is dropped after one correction."""
+        navigator = _navigator(GOOD, GOOD)
+
+        visit = await navigator.visit(FakePage(listing()), LIST, same_site, 100)
+
+        assert navigator.calls == 2
+        assert navigator._plans[("news.test", "/w")].load_more == ""
+        assert len(visit.items) == 5
+
+    async def test_a_load_more_that_opens_the_next_page_becomes_next_page(self):
+        plan = GOOD.model_copy(
+            update={"next_page": "", "load_more": "//a[@class='next']"}
+        )
+
+        def navigate(page):
+            page.url = f"{SITE}/politics?page=2"
+
+        navigator = _navigator(plan, plan)
+        visit = await navigator.visit(
+            FakePage(listing(), on_click=navigate), LIST, same_site, 100
+        )
+
+        assert visit.pages == [f"{SITE}/politics?page=2"]
+
+    async def test_links_are_read_where_a_redirect_landed(self):
+        """Relative links on a page redirected from www.
+
+        resolve on the host it landed on, and clicking "load more" there does not count
+        as leaving it.
+        """
+        navigator = _navigator(GOOD)
+        page = FakePage(listing(), on_click=loads_five_more())
+
+        visit = await navigator.visit(
+            page, "https://www.news.test/politics", same_site, 100
+        )
+
+        assert visit.items[0] == f"{SITE}/politics/1"
+        assert len(visit.items) == 15
+        assert navigator.calls == 1
+
+    async def test_a_page_the_plan_does_not_fit_gets_its_own_plan(self):
+        other = NavigationPlan(
+            page_kind="other",
+            item_links="",
+            next_page="",
+            load_more="",
+            listing_links="",
+        )
+        navigator = _navigator(GOOD, other)
+        await navigator.visit(
+            FakePage(listing(), on_click=loads_five_more()), LIST, same_site, 3
+        )
+
+        about = FakePage("<html><body><p>About us</p></body></html>", f"{SITE}/about")
+
+        visit = await navigator.visit(about, f"{SITE}/about", same_site, 3)
+
+        assert visit == Visit("other")
+        assert navigator.calls == 2
+
+    async def test_items_that_never_check_out_leave_no_plan(self):
+        broken = GOOD.model_copy(update={"item_links": "//ol//a"})
+        navigator = _navigator(broken, broken)
+
+        visit = await navigator.visit(FakePage(listing()), LIST, same_site, 3)
+
+        assert visit is None
+        assert navigator._failed["news.test"] == 1
+
+    async def test_a_model_that_cannot_be_reached_is_asked_again(self):
+        navigator = _navigator(None, GOOD)
+
+        first = await navigator.visit(FakePage(listing()), LIST, same_site, 3)
+        second = await navigator.visit(
+            FakePage(listing(), on_click=loads_five_more()), LIST, same_site, 3
+        )
+
+        assert first is None
+        assert second.kind == "listing"
+        assert navigator.calls == 2
+
+    async def test_a_content_page_is_kept_as_it_is(self):
+        article = NavigationPlan(
+            page_kind="content",
+            item_links="",
+            next_page="",
+            load_more="",
+            listing_links="",
+        )
+        navigator = _navigator(article)
+
+        visit = await navigator.visit(FakePage(listing()), LIST, same_site, 3)
+
+        assert visit == Visit("content")
+
+
+class FakeNavigator:
+    def __init__(self, visit):
+        self.result, self.seen = visit, []
+
+    async def visit(self, page, url, same_site, wanted):
+        self.seen.append(url)
+        return self.result
+
+
+def _runtime(navigator, include=None) -> CrawlerRuntime:
+    runtime = CrawlerRuntime.__new__(CrawlerRuntime)
+    runtime.navigator = navigator
+    runtime._roles = {}
+    runtime.stop_event = asyncio.Event()
+    runtime.include_pattern = include
+    runtime.exclude_pattern = None
+    runtime.base_prefix = SITE
+    runtime._link_allowed_cache = {}
+    runtime.max_links = 10
+    runtime.enable_human_behaviors = False
+    runtime.spider = types.SimpleNamespace(same_origin=same_site)
+    runtime.scheduler = types.SimpleNamespace(added=[])
+
+    async def add(url, priority=False):
+        runtime.scheduler.added.append((url, priority))
+
+    runtime.scheduler.add = add
+    runtime.kept = []
+
+    async def keep(url, page):
+        runtime.kept.append(url)
+
+    runtime._extract_and_store = keep
+    return runtime
+
+
+class TestCrawlingByThePlan:
+    async def test_items_are_kept_first_and_listings_followed(self):
+        visit = Visit("listing", [f"{SITE}/politics/1"], [f"{SITE}/politics?page=2"])
+        runtime = _runtime(FakeNavigator(visit))
+
+        await runtime._navigate(LIST, page=None)
+
+        assert runtime.scheduler.added == [
+            (f"{SITE}/politics/1", True),
+            (f"{SITE}/politics?page=2", False),
+        ]
+        assert runtime.kept == []
+
+    async def test_an_item_is_kept_without_asking_the_model(self):
+        navigator = FakeNavigator(None)
+        runtime = _runtime(navigator)
+        runtime._roles[f"{SITE}/politics/1"] = "item"
+
+        await runtime._navigate(f"{SITE}/politics/1", page=None)
+
+        assert runtime.kept == [f"{SITE}/politics/1"]
+        assert navigator.seen == []
+
+    async def test_include_filters_items_but_not_the_listings_leading_to_them(self):
+        visit = Visit(
+            "listing",
+            [f"{SITE}/politics/1", f"{SITE}/sports/2"],
+            [f"{SITE}/archive?page=2"],
+        )
+        runtime = _runtime(FakeNavigator(visit), include=["/politics/*"])
+
+        await runtime._navigate(LIST, page=None)
+
+        assert [url for url, _ in runtime.scheduler.added] == [
+            f"{SITE}/politics/1",
+            f"{SITE}/archive?page=2",
+        ]
+
+    async def test_a_start_page_with_no_plan_falls_back_to_every_link(self):
+        runtime = _runtime(FakeNavigator(None))
+        followed = []
+
+        async def follow_every_link(url, page):
+            followed.append(url)
+
+        runtime._follow_every_link = follow_every_link
+
+        await runtime._navigate(LIST, page=None)
+
+        assert followed == [LIST]
+        assert runtime.navigator is None
+
+    async def test_a_listed_page_that_is_neither_is_skipped(self):
+        runtime = _runtime(FakeNavigator(Visit("other")))
+        runtime._roles[f"{SITE}/login"] = "listing"
+
+        await runtime._navigate(f"{SITE}/login", page=None)
+
+        assert runtime.kept == runtime.scheduler.added == []
+        assert runtime.navigator is not None

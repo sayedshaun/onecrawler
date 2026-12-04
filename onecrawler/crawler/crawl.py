@@ -19,9 +19,11 @@ from .link.helper import (
     wildcard_link_match,
 )
 from .navigation import goto
+from .navigator import NavigationPlan, Navigator
 from .pool import BrowserPool, BrowserPoolExhausted
 from .scheduler import BFScheduler
 from .scraper.genai.executor import LLMConfigurationError, LLMStrategy
+from .scraper.genai.model import ModelManager
 from .scraper.heuristic.script import HeuristicStrategy
 from .scraper.markdown.script import MarkdownifyStrategy
 from .spider import LinkSpider, redirected_origin
@@ -64,6 +66,7 @@ class CrawlerRuntime:
         streaming: bool = False,
         content_filter: Optional[Callable[[dict], bool]] = None,
         keep_html: bool = False,
+        navigator: Optional[Navigator] = None,
         wait_until: Optional[str] = None,
         timeout: Optional[int] = None,
         settle_delay: int = 0,
@@ -107,6 +110,10 @@ class CrawlerRuntime:
 
         self.content_filter = content_filter
         self.keep_html = keep_html
+        self.navigator = navigator
+        # What a queued URL is, under a navigator: "item" pages are kept as they
+        # are, "listing" pages are planned. The start page has no role.
+        self._roles: dict[str, str] = {}
         self._fatal_error: Optional[BaseException] = None
         self._link_allowed_cache: dict = {}
         self._origin_settled = False
@@ -306,6 +313,12 @@ class CrawlerRuntime:
         if not self._origin_settled:
             self._settle_origin(page.url)
 
+        if self.navigator is not None:
+            await self._navigate(url, page)
+        else:
+            await self._follow_every_link(url, page)
+
+    async def _follow_every_link(self, url: str, page):
         if self.enable_human_behaviors:
             await self._simulate_human_behavior_before_parse(page)
 
@@ -316,6 +329,49 @@ class CrawlerRuntime:
 
         await self._extract_and_store(url, page)
         await self._schedule_links(links)
+
+    async def _navigate(self, url: str, page):
+        """Keeps an item page; follows a listing page by the model's plan for it."""
+        if self.enable_human_behaviors:
+            await self._simulate_human_behavior_before_parse(page)
+
+        role = self._roles.get(url)
+        if role == "item":
+            await self._extract_and_store(url, page)
+            return
+
+        visit = await self.navigator.visit(
+            page, url, self.spider.same_origin, wanted=self.max_links
+        )
+        if visit is None or visit.kind == "other":
+            # Only the start page has no role: with no plan for it, the crawl would
+            # end there.
+            if role is None:
+                logger.warning(
+                    "No crawl plan for %s; following every link instead", url
+                )
+                self.navigator = None
+                await self._follow_every_link(url, page)
+            return
+
+        if visit.kind == "content":
+            await self._extract_and_store(url, page)
+            return
+
+        # Items go first: they are the results, the listings only lead to more.
+        await self._schedule_with_role(visit.items, "item", priority=True)
+        await self._schedule_with_role(visit.pages, "listing")
+
+    async def _schedule_with_role(self, links, role: str, priority: bool = False):
+        for link in links:
+            if self.stop_event.is_set():
+                break
+            # include/exclude choose which items to keep; the listings that lead to
+            # them are followed whatever their path.
+            if role == "item" and not self._link_allowed(link):
+                continue
+            self._roles.setdefault(link, role)
+            await self.scheduler.add(link, priority=priority)
 
     async def worker(self):
         while not self.stop_event.is_set():
@@ -481,6 +537,7 @@ class Crawler(BaseEngine):
         self.strategy = None
         self.browser = None
         self.session = None
+        self.navigator = None
         self.logger.info("Crawler initialized")
 
     async def start(self):
@@ -541,11 +598,35 @@ class Crawler(BaseEngine):
             await strategy.initialize()
 
         self.strategy = strategy
+        self.navigator = self._make_navigator()
+
+    def _make_navigator(self) -> Optional[Navigator]:
+        llm = getattr(self.settings, "navigator", None)
+        if llm is None:
+            return None
+        return Navigator(
+            ModelManager(
+                schema=NavigationPlan,
+                model_provider=llm.provider,
+                model_name=llm.model_name,
+                api_key=llm.api_key,
+                base_url=llm.base_url,
+                provider_kwargs=llm.provider_kwargs,
+                timeout=llm.timeout,
+                think=llm.think,
+            ),
+            max_load_more=self.settings.max_load_more,
+        )
 
     async def close(self):
-        """Closes the scraping strategy and the browser."""
+        """Closes the scraping strategy, the navigator's model client and the
+        browser."""
         if self.strategy:
             await self.strategy.close()
+
+        if self.navigator:
+            logger.info("AI navigation: %s", self.navigator.summary())
+            await self.navigator.llm.close()
 
         if self.browser:
             await self.browser.close()
@@ -579,6 +660,7 @@ class Crawler(BaseEngine):
             streaming=streaming,
             content_filter=content_filter,
             keep_html=self.settings.keep_html,
+            navigator=self.navigator,
             wait_until=self.settings.browser_settings.wait_until,
             timeout=self.settings.browser_settings.timeout,
             settle_delay=self.settings.browser_settings.settle_delay,
