@@ -8,6 +8,19 @@ from playwright.async_api import Page
 logger = logging.getLogger(__name__)
 
 
+def _being_cancelled() -> bool:
+    """Reports whether the calling task is unwinding a cancel().
+
+    Workers are only cancelled when a crawl shuts down, often after Ctrl-C has already
+    taken the browser down; a replacement page would fail to open and set off two
+    minutes of retry warnings for a slot nobody will use again.
+    """
+    task = asyncio.current_task()
+    # Task.cancelling() arrived in Python 3.11; on 3.10 every release replenishes.
+    cancelling = getattr(task, "cancelling", None)
+    return cancelling is not None and cancelling() > 0
+
+
 class BrowserPoolExhausted(RuntimeError):
     """Raised by ``acquire()`` once every slot has permanently failed to replenish."""
 
@@ -80,7 +93,7 @@ class BrowserPool:
         with suppress(Exception):
             await page.close()
 
-        if self._closed:
+        if self._closed or _being_cancelled():
             return
 
         try:
