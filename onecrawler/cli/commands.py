@@ -83,7 +83,11 @@ Url = Annotated[
 Limit = Annotated[
     int,
     typer.Option(
-        "--limit", "-n", min=1, help="Maximum number of results.", rich_help_panel=_CRAWL
+        "--limit",
+        "-n",
+        min=1,
+        help="Maximum number of results.",
+        rich_help_panel=_CRAWL,
     ),
 ]
 Concurrency = Annotated[
@@ -439,7 +443,7 @@ def sitemap(
     verbose: Verbose = 0,
     quiet: Quiet = False,
 ) -> None:
-    """List a site's URLs from robots.txt and its XML sitemaps. No browser needed.
+    """List a site's URLs from robots.txt and its sitemaps, without a browser.
 
     [dim]onecrawler sitemap https://example.com -o urls.json[/dim]
     """
@@ -532,7 +536,7 @@ def install_browser(
         ),
     ] = False,
 ) -> None:
-    """Download the Chromium build OneCrawler drives. Needed once per machine."""
+    """Download the Chromium OneCrawler drives; needed once per machine."""
     command = [sys.executable, "-m", "playwright", "install", "chromium"]
     if with_deps:
         command.append("--with-deps")

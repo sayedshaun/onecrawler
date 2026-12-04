@@ -10,8 +10,8 @@ class Sink:
     """Writes results as they arrive, and finishes the output on close().
 
     Pages are written as JSON lines; plain URLs, which are easier to pipe into other
-    tools, as one per line. A ``.json`` file collects everything into one array
-    instead, written on close() so an interrupted run still leaves valid JSON.
+    tools, as one per line. A ``.json`` file collects everything into one array instead,
+    written on close() so an interrupted run still leaves valid JSON.
     """
 
     def __init__(
