@@ -3,6 +3,8 @@ import asyncio
 import json
 import sys
 
+from playwright.async_api import Error as PlaywrightError
+
 from . import Crawler, Settings
 from .version import __version__
 
@@ -89,6 +91,21 @@ async def _run_crawl(args: argparse.Namespace) -> None:
             print(json.dumps(item))
 
 
+def _crawl(args: argparse.Namespace) -> None:
+    try:
+        asyncio.run(_run_crawl(args))
+    except PlaywrightError as e:
+        # Playwright has no exception type for a missing browser; the message is
+        # the only signal. It is the usual first-run mistake, so say what to run
+        # rather than dump a traceback.
+        if "Executable doesn't exist" not in str(e):
+            raise
+        sys.exit(
+            "onecrawler: Chromium is not installed. "
+            "Run: python -m playwright install chromium"
+        )
+
+
 def main() -> None:
     parser = _build_parser()
 
@@ -99,7 +116,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "crawl":
-        asyncio.run(_run_crawl(args))
+        _crawl(args)
     else:
         parser.print_help()
 
