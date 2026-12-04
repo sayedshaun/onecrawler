@@ -362,6 +362,26 @@ class TestNavigator:
         assert await navigator._ask("plan this") == GOOD
         assert navigator.calls == 2
 
+    async def test_model_calls_are_made_one_at_a_time(self, monkeypatch):
+        from onecrawler.crawler.navigator import navigator as navigator_module
+
+        running, most = 0, 0
+
+        async def ask(llm, prompt, schema, system):
+            nonlocal running, most
+            running += 1
+            most = max(most, running)
+            await asyncio.sleep(0.01)
+            running -= 1
+            return GOOD
+
+        monkeypatch.setattr(navigator_module, "ask", ask)
+        navigator = Navigator(FakeLLM())
+
+        await asyncio.gather(*(navigator._ask(f"page {n}") for n in range(3)))
+
+        assert most == 1
+
     async def test_a_content_page_is_kept_as_it_is(self):
         article = NavigationPlan(
             page_kind="content",

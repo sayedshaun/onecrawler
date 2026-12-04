@@ -65,6 +65,9 @@ class Navigator:
         self._plans: dict[tuple, Optional[NavigationPlan]] = {}
         self._failed: Counter = Counter()
         self._locks: dict[tuple, asyncio.Lock] = defaultdict(asyncio.Lock)
+        # One model call at a time: there are few, and a local server often has a
+        # single slot, where a second call waits out the first and times out.
+        self._asking = asyncio.Lock()
 
     async def visit(
         self,
@@ -211,7 +214,8 @@ class Navigator:
         # A busy or briefly unreachable server is asked once more.
         for _ in range(ASK_ATTEMPTS):
             self.calls += 1
-            plan = await ask(self.llm, prompt, NavigationPlan, SYSTEM_PROMPT)
+            async with self._asking:
+                plan = await ask(self.llm, prompt, NavigationPlan, SYSTEM_PROMPT)
             if plan is not None:
                 return plan
         return None
