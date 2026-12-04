@@ -43,16 +43,27 @@ class BFScheduler:
         """
 
         async with self.lock:
-            if self.priority:
-                url = self.priority.popleft()
-            elif self.queue:
-                url = self.queue.popleft()
-            else:
-                return None
+            while self.priority or self.queue:
+                url = self.priority.popleft() if self.priority else self.queue.popleft()
+                self.in_queue.discard(url)
+                # Queued before a redirect landed on it; see mark_visited.
+                if url in self.visited:
+                    continue
 
+                self.visited.add(url)
+                return url
+
+            return None
+
+    async def mark_visited(self, url: str) -> None:
+        """Records a URL a page landed on after a redirect as visited.
+
+        Without it, a later link to the landing URL — the www home page an apex seed
+        redirected to, say — would load and yield that page a second time.
+        """
+
+        async with self.lock:
             self.visited.add(url)
-            self.in_queue.discard(url)
-            return url
 
     async def add(self, url: str, priority: bool = False):
         async with self.lock:

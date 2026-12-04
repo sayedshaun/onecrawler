@@ -146,6 +146,9 @@ class BFSRuntime:
                     logger.warning("Failed to load %s: %s", url, e)
                     continue
 
+                if page.url and page.url != url:
+                    await self.scheduler.mark_visited(page.url)
+
                 if not self._origin_settled:
                     self._settle_origin(page.url)
 
