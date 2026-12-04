@@ -15,13 +15,14 @@ from rich.live import Live
 from rich.logging import RichHandler
 from rich.markup import escape
 from rich.progress import (
-    BarColumn,
-    MofNCompleteColumn,
     Progress,
+    ProgressColumn,
     SpinnerColumn,
+    Task,
     TextColumn,
     TimeElapsedColumn,
 )
+from rich.text import Text
 
 console = Console(stderr=True, highlight=False)
 
@@ -58,6 +59,59 @@ def _first_line_only(record: logging.LogRecord) -> bool:
     return True
 
 
+# tqdm's partial blocks, from one eighth of a cell to a full one.
+_BLOCKS = " ▏▎▍▌▋▊▉█"
+
+
+def _clock(seconds: float) -> str:
+    minutes, seconds = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return (
+        f"{hours}:{minutes:02d}:{seconds:02d}"
+        if hours
+        else f"{minutes:02d}:{seconds:02d}"
+    )
+
+
+def _blocks(fraction: float, width: int) -> str:
+    eighths = int(fraction * width * 8)
+    full, partial = divmod(eighths, 8)
+    bar = "█" * full + (_BLOCKS[partial] if partial and full < width else "")
+    return bar.ljust(width)
+
+
+class TqdmColumn(ProgressColumn):
+    """Renders a task the way tqdm does: ``75%|███▊   | 9/12 [00:07, 1.40 pages/s]``.
+
+    The time remaining (tqdm's ``<00:02``) shows only when ``exact_total`` is set. A
+    crawl's total is the --limit, an upper bound the site may never reach, so a
+    countdown to it would be wrong.
+    """
+
+    def __init__(self, unit: str, exact_total: bool, width: int = 30):
+        super().__init__()
+        self.unit = unit
+        self.exact_total = exact_total
+        self.width = width
+
+    def render(self, task: Task) -> Text:
+        total = task.total or 0
+        fraction = min(task.completed / total, 1.0) if total else 0.0
+        timing = _clock(task.elapsed or 0)
+        if self.exact_total and task.time_remaining is not None:
+            timing += f"<{_clock(task.time_remaining)}"
+        rate = f"{task.speed:.2f}" if task.speed else "?"
+
+        text = Text()
+        text.append(f"{fraction:4.0%}", style="bold")
+        text.append("|")
+        text.append(_blocks(fraction, self.width), style="magenta")
+        text.append("| ")
+        text.append(f"{int(task.completed)}/{int(total)}", style="green")
+        text.append(f" [{timing}, {rate} {self.unit}/s]", style="dim")
+        return text
+
+
 class _Recent:
     """The last few results, redrawn under the progress bar as new ones arrive."""
 
@@ -87,15 +141,29 @@ class Display:
         self._task = None
 
     @contextmanager
-    def track(self, description: str, total: Optional[int]) -> Iterator["Display"]:
+    def track(
+        self,
+        description: str,
+        total: Optional[int],
+        unit: str = "pages",
+        exact_total: bool = False,
+    ) -> Iterator["Display"]:
         if not self.live:
             yield self
             return
 
-        columns = [SpinnerColumn(), TextColumn("[bold]{task.description}")]
-        if total is not None:
-            columns += [BarColumn(), MofNCompleteColumn()]
-        columns.append(TimeElapsedColumn())
+        if total is None:
+            # Nothing to count against (sitemap): a spinner says it is working.
+            columns = [
+                SpinnerColumn(),
+                TextColumn("[bold]{task.description}"),
+                TimeElapsedColumn(),
+            ]
+        else:
+            columns = [
+                TextColumn("[bold]{task.description}:"),
+                TqdmColumn(unit, exact_total),
+            ]
 
         progress = Progress(*columns, console=console)
         self._task = progress.add_task(description, total=total)

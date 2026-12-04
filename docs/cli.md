@@ -33,7 +33,7 @@ Run `onecrawler COMMAND --help` for every option of a command.
 
 The CLI decides by who is reading:
 
-- **In a terminal**, you see a progress bar with the latest few results under
+- **In a terminal**, you see a tqdm-style progress bar with the latest few results under
   it, and a summary at the end; `-v` lists every result instead. Nothing is
   saved; add `-o FILE` to keep the results, or `--json` to print them.
 - **Piped or redirected**, results go to stdout: pages as JSON lines, URLs from

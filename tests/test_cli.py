@@ -269,3 +269,32 @@ class TestDisplay:
 
         assert printed.call_count == 8
         assert not display._recent.lines
+
+
+class TestTqdmColumn:
+    def _task(self, completed, total):
+        from unittest.mock import MagicMock
+
+        task = MagicMock(completed=completed, total=total, elapsed=7, speed=1.4)
+        task.time_remaining = 3
+        return task
+
+    def test_renders_like_tqdm(self):
+        from onecrawler.cli.display import TqdmColumn
+
+        text = TqdmColumn("pages", exact_total=False, width=8).render(self._task(3, 4))
+
+        assert text.plain == " 75%|██████  | 3/4 [00:07, 1.40 pages/s]"
+
+    def test_draws_partial_blocks(self):
+        from onecrawler.cli.display import _blocks
+
+        assert _blocks(0.5625, 2) == "█▏"
+
+    def test_shows_time_remaining_only_for_an_exact_total(self):
+        """A crawl's total is only its --limit; a countdown to it would be wrong."""
+        from onecrawler.cli.display import TqdmColumn
+
+        text = TqdmColumn("pages", exact_total=True, width=8).render(self._task(3, 4))
+
+        assert "[00:07<00:03, 1.40 pages/s]" in text.plain

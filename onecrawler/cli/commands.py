@@ -410,7 +410,9 @@ def links(
 
     async def go() -> None:
         try:
-            with display.track(f"Finding links on {urlparse(url).netloc}", limit):
+            with display.track(
+                f"Finding links on {urlparse(url).netloc}", limit, unit="links"
+            ):
                 async with LinkExtractor(settings) as extractor:
                     await _emit(
                         discovered(extractor),
@@ -505,7 +507,7 @@ def scrape(
 
     async def go() -> None:
         try:
-            with display.track("Scraping", total=len(urls)):
+            with display.track("Scraping", total=len(urls), exact_total=True):
                 async with Scraper(settings) as scraper:
                     await _emit(
                         scraper.stream(urls),
