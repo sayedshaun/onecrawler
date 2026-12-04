@@ -102,6 +102,19 @@ class LLMStrategy:
 
         return None
 
+    async def extract_markdown(self, markdown: str) -> Optional[Any]:
+        """Extracts from a page already converted to text or Markdown, as a crawl saves
+        it, retrying like ``extract``."""
+        if self.llm.schema is None:
+            logger.warning("LLMStrategy.extract_markdown: schema is missing")
+            return None
+
+        for _ in range(max(self.max_retries, 1)):
+            response = await self._structured_output(markdown)
+            if response is not None:
+                return response
+        return None
+
     async def _fetch_html(self, url: str) -> Optional[str]:
         if self.browser is None:
             logger.warning("LLMStrategy._fetch_html: browser is missing")
