@@ -137,9 +137,13 @@ onecrawler crawl https://example.com -n 20                    # watch it in the 
 onecrawler crawl https://example.com -n 20 -o pages.jsonl     # save the pages
 onecrawler links https://example.com -i '/blog/*' > urls.txt  # list links only
 onecrawler sitemap https://example.com                        # URLs from sitemaps, no browser
+
+# Structured data with a model, after the crawl
+onecrawler crawl https://example.com -n 20 --html -o pages.jsonl
+onecrawler extract pages.jsonl --schema schema.py:Article -m gpt-4o-mini -o articles.jsonl
 ```
 
-In a terminal you get live progress and a summary; piped or redirected, results stream as JSON lines. Run `onecrawler --help`, or see the [CLI guide](https://sayedshaun.github.io/onecrawler/cli/). Proxies, GenAI extraction, and human-behavior simulation need the Python API below.
+In a terminal you get live progress and a summary; piped or redirected, results stream as JSON lines. Run `onecrawler --help`, or see the [CLI guide](https://sayedshaun.github.io/onecrawler/cli/). Proxies and human-behavior simulation need the Python API below.
 
 ---
 
