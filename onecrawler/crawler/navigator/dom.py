@@ -182,13 +182,13 @@ def attempts(xpath: str) -> Iterable[str]:
         yield path
         if not path.startswith(("/", ".", "(")):
             yield "//" + path
-        # Wrong depth: the last step on its own, when it names a class and so is
-        # specific enough.
+        # Wrong ancestors: the path from its last step that names a class, which is
+        # specific enough on its own ("//h3[contains(@class, 'title')]/a" from a
+        # made-up wrapper above it).
         steps = [s for s in re.split(r"/(?![^\[]*\])", path) if s and s != "."]
-        reads_value = steps and (steps[-1].startswith("@") or steps[-1].endswith("()"))
-        tail = steps[-2:] if reads_value else steps[-1:]
-        if tail and "@class" in tail[0] and len(steps) > len(tail):
-            yield "//" + "/".join(tail)
+        named = [i for i, step in enumerate(steps) if "@class" in step]
+        if named and named[-1] > 0:
+            yield "//" + "/".join(steps[named[-1] :])
 
 
 _CLASS_EQUALS = re.compile(r"""@class\s*=\s*(["'])([^\s"']+)\1""")

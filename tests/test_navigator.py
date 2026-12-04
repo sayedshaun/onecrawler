@@ -107,6 +107,19 @@ class TestReadingThePage:
 
         assert link_urls(found, SITE) == [f"{SITE}/a", f"{SITE}/b"]
 
+    def test_a_made_up_wrapper_above_a_real_class_is_skipped(self):
+        tree = parse(
+            '<div class="post"><h3 class="entry-title"><a href="/a">A</a></h3></div>'
+            '<div class="post"><h3 class="entry-title"><a href="/b">B</a></h3></div>'
+        )
+
+        found = find(
+            tree,
+            "//div[contains(@class, 'made-up')]/h3[contains(@class, 'entry-title')]/a",
+        )
+
+        assert link_urls(found, SITE) == [f"{SITE}/a", f"{SITE}/b"]
+
     def test_a_class_written_as_the_whole_class_list_still_matches(self):
         tree = parse(listing())
 
