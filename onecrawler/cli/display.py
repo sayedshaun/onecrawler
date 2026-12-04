@@ -5,11 +5,13 @@ All of it goes to stderr, so stdout carries only results and stays safe to pipe.
 
 import logging
 import time
+from collections import deque
 from contextlib import contextmanager
 from typing import Any, Iterator, Optional
 from urllib.parse import urlparse
 
-from rich.console import Console
+from rich.console import Console, Group
+from rich.live import Live
 from rich.logging import RichHandler
 from rich.markup import escape
 from rich.progress import (
@@ -23,11 +25,15 @@ from rich.progress import (
 
 console = Console(stderr=True, highlight=False)
 
+# Results kept on screen under the progress bar when -v is not given.
+RECENT_RESULTS = 5
+
 
 def log_level(verbose: int, quiet: bool) -> str:
+    """-v lists every result; the library's own logs start at -vv."""
     if quiet:
         return "ERROR"
-    return {0: "WARNING", 1: "INFO"}.get(verbose, "DEBUG")
+    return {0: "WARNING", 1: "WARNING", 2: "INFO"}.get(verbose, "DEBUG")
 
 
 def setup_logging(level: str) -> None:
@@ -52,19 +58,32 @@ def _first_line_only(record: logging.LogRecord) -> bool:
     return True
 
 
-class Display:
-    """Live progress and a line per result, when stderr is a terminal.
+class _Recent:
+    """The last few results, redrawn under the progress bar as new ones arrive."""
 
-    Off a terminal, or with ``quiet``, it stays silent apart from the summary and
-    errors, so logs captured by a scheduler or CI hold only what matters.
+    def __init__(self):
+        self.lines: deque = deque(maxlen=RECENT_RESULTS)
+
+    def __rich__(self) -> Group:
+        return Group(*self.lines)
+
+
+class Display:
+    """Live progress when stderr is a terminal.
+
+    By default the bar has the last few results under it, cleared at the end, so a long
+    crawl does not flood the terminal; ``every_result`` (-v) prints each one for good
+    instead. Off a terminal, or with ``quiet``, it stays silent apart from the summary
+    and errors, so logs captured by a scheduler or CI hold only what matters.
     """
 
-    def __init__(self, quiet: bool, show_items: bool):
+    def __init__(self, quiet: bool, every_result: bool):
         self.live = console.is_terminal and not quiet
         self.quiet = quiet
-        self.show_items = show_items and self.live
+        self.show_items = every_result and self.live
         self.started = time.monotonic()
         self._progress: Optional[Progress] = None
+        self._recent = _Recent()
         self._task = None
 
     @contextmanager
@@ -78,9 +97,11 @@ class Display:
             columns += [BarColumn(), MofNCompleteColumn()]
         columns.append(TimeElapsedColumn())
 
-        with Progress(*columns, console=console, transient=True) as progress:
+        progress = Progress(*columns, console=console)
+        self._task = progress.add_task(description, total=total)
+        body = Group(progress, self._recent)
+        with Live(body, console=console, transient=True, refresh_per_second=10):
             self._progress = progress
-            self._task = progress.add_task(description, total=total)
             try:
                 yield self
             finally:
@@ -90,8 +111,12 @@ class Display:
         if self._progress is None:
             return
         self._progress.advance(self._task)
-        if line and self.show_items:
-            self._progress.console.print(line)
+        if not line:
+            return
+        if self.show_items:
+            console.print(line)
+        else:
+            self._recent.lines.append(line)
 
     @property
     def elapsed(self) -> float:

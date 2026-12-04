@@ -33,8 +33,9 @@ Run `onecrawler COMMAND --help` for every option of a command.
 
 The CLI decides by who is reading:
 
-- **In a terminal**, you see live progress, a line per result and a summary.
-  Nothing is saved; add `-o FILE` to keep the results, or `--json` to print them.
+- **In a terminal**, you see a progress bar with the latest few results under
+  it, and a summary at the end; `-v` lists every result instead. Nothing is
+  saved; add `-o FILE` to keep the results, or `--json` to print them.
 - **Piped or redirected**, results go to stdout: pages as JSON lines, URLs from
   `links` and `sitemap` one per line. Progress and the summary go to stderr, so
   stdout holds only results.
@@ -70,7 +71,9 @@ onecrawler scrape $(cat urls.txt) -x markdownify -o pages.json
 | `--show-browser` | crawl, links, scrape | `browser_settings.headless = False` | off |
 | `-o`, `--output FILE` | all but install-browser | | stdout |
 | `--json` | all but install-browser | | off |
-| `-v`, `-vv` / `-q` | all but install-browser | `logging_level` | warnings |
+| `-v` | all but install-browser | | latest results only |
+| `-vv`, `-vvv` | all but install-browser | `logging_level` INFO, DEBUG | warnings |
+| `-q`, `--quiet` | all but install-browser | `logging_level` ERROR | |
 
 `--include` and `--exclude` take wildcards matched against the URL path and can
 be given more than once.

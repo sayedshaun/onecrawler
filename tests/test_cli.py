@@ -235,3 +235,37 @@ class TestSink:
 
         assert sink.count == 1
         assert sink.is_preview
+
+
+class TestDisplay:
+    def _tracking(self, every_result):
+        from onecrawler.cli.display import Display
+
+        display = Display(quiet=False, every_result=every_result)
+        display.show_items = every_result
+
+        class Progress:
+            def advance(self, task):
+                pass
+
+        display._progress = Progress()
+        return display
+
+    def test_keeps_only_the_latest_results_by_default(self):
+        """A long crawl must not flood the terminal; -v lists every result."""
+        display = self._tracking(every_result=False)
+
+        for n in range(8):
+            display.advance(f"page {n}")
+
+        assert list(display._recent.lines) == [f"page {n}" for n in range(3, 8)]
+
+    def test_verbose_prints_every_result_instead(self):
+        display = self._tracking(every_result=True)
+
+        with patch("onecrawler.cli.display.console.print") as printed:
+            for n in range(8):
+                display.advance(f"page {n}")
+
+        assert printed.call_count == 8
+        assert not display._recent.lines

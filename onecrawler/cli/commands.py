@@ -184,7 +184,7 @@ Verbose = Annotated[
         "--verbose",
         "-v",
         count=True,
-        help="Show more of what happens; -vv for debug detail.",
+        help="List every result; -vv adds the library's logs, -vvv debug detail.",
         rich_help_panel=_OUTPUT,
     ),
 ]
@@ -268,11 +268,11 @@ def _destination(output: Optional[Path], json_output: bool) -> Sink:
     return Sink.discard()
 
 
-def _display(sink: Sink, quiet: bool) -> Display:
+def _display(sink: Sink, quiet: bool, verbose: int) -> Display:
     # Results printed to a terminal are progress enough; a bar redrawn under
     # them would tear the lines apart.
     printing_to_terminal = sink.is_stdout and sys.stdout.isatty()
-    return Display(quiet=quiet or printing_to_terminal, show_items=sink.is_preview)
+    return Display(quiet=quiet or printing_to_terminal, every_result=verbose >= 1)
 
 
 async def _emit(
@@ -346,7 +346,7 @@ def crawl(
         exclude_selectors=exclude_selector,
     )
     sink = _destination(output, json_output)
-    display = _display(sink, quiet)
+    display = _display(sink, quiet, verbose)
 
     async def go() -> None:
         try:
@@ -396,7 +396,7 @@ def links(
         exclude_link_patterns=exclude,
     )
     sink = _destination(output, json_output)
-    display = _display(sink, quiet)
+    display = _display(sink, quiet, verbose)
 
     async def discovered(extractor: LinkExtractor) -> AsyncIterator[str]:
         # Only the deep strategy streams; shallow reads one page and returns.
@@ -449,7 +449,7 @@ def sitemap(
     """
     settings = _settings(verbose, quiet, sitemap=SitemapSettings(max_pages=limit))
     sink = _destination(output, json_output)
-    display = _display(sink, quiet)
+    display = _display(sink, quiet, verbose)
 
     async def go() -> None:
         try:
@@ -500,7 +500,7 @@ def scrape(
         exclude_selectors=exclude_selector,
     )
     sink = _destination(output, json_output)
-    display = _display(sink, quiet)
+    display = _display(sink, quiet, verbose)
     first = urls[0]
 
     async def go() -> None:
