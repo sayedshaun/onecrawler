@@ -40,6 +40,27 @@ class TestDeepCrawler:
         await scheduler.add("https://example.com/a")
         assert await scheduler.next() is None
 
+    async def test_scheduler_skips_a_url_marked_visited(self):
+        scheduler = deep_module.BFScheduler("https://example.com")
+
+        await scheduler.mark_visited("https://www.example.com")
+        await scheduler.add("https://www.example.com")
+
+        assert await scheduler.next() == "https://example.com"
+        assert await scheduler.next() is None
+
+    async def test_scheduler_drops_a_queued_url_marked_visited(self):
+        scheduler = deep_module.BFScheduler("https://example.com")
+        await scheduler.add("https://example.com/a")
+        await scheduler.add("https://example.com/b")
+
+        await scheduler.mark_visited("https://example.com/a")
+
+        assert await scheduler.next() == "https://example.com"
+        assert await scheduler.next() == "https://example.com/b"
+        assert await scheduler.next() is None
+        assert not await scheduler.has_next()
+
     async def test_scheduler_respects_max_queue_size(self):
         scheduler = deep_module.BFScheduler("https://example.com", max_queue_size=1)
 
@@ -222,6 +243,40 @@ class TestSeedRedirect:
 
         assert runtime.base_prefix == "https://www.example.com"
         assert runtime.spider.base_netloc == "www.example.com"
+
+    async def test_runtime_does_not_reload_the_page_a_seed_redirected_to(self):
+        """The landing page links to itself, as a home page does; following that link
+        would load the page the seed already landed on a second time."""
+        page = FakePage(
+            ["https://www.example.com", "https://www.example.com/a"],
+            url="https://www.example.com",
+        )
+
+        class Pool:
+            async def acquire(self):
+                return page
+
+            async def release(self, page):
+                return None
+
+        runtime = deep_module.BFSRuntime(
+            scheduler=deep_module.BFScheduler("https://example.com"),
+            pool=Pool(),
+            spider=deep_module.LinkSpider("https://example.com"),
+            base_prefix="https://example.com",
+            max_links=10,
+            human_behavior_settings=deep_module.HumanBehaviorSettings(),
+            include_pattern=None,
+            enable_human_behaviors=False,
+            concurrency=1,
+        )
+
+        await asyncio.wait_for(runtime.run(), timeout=1)
+
+        assert [url for url, _ in page.visited] == [
+            "https://example.com",
+            "https://www.example.com/a",
+        ]
 
     async def test_runtime_keeps_its_origin_without_a_redirect(self):
         class Pool:
