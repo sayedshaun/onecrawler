@@ -1,4 +1,5 @@
 import asyncio
+import sys
 
 import pytest
 
@@ -142,6 +143,41 @@ class TestDeepCrawler:
 
         assert pool._closed
         assert all(page.closed for page in browser.created)
+
+    @pytest.mark.skipif(
+        sys.version_info < (3, 11), reason="Task.cancelling() arrived in Python 3.11"
+    )
+    async def test_browser_pool_does_not_replenish_for_a_cancelled_worker(self):
+        """A worker cancelled at shutdown (Ctrl-C, say) hands its page back while the
+        browser is closing; opening a replacement would fail and start retrying."""
+
+        class Browser:
+            def __init__(self):
+                self.new_pages = 0
+
+            async def new_page(self):
+                self.new_pages += 1
+                return FakePage()
+
+        browser = Browser()
+        pool = deep_module.BrowserPool(browser, 1)
+        await pool.init()
+        page = await pool.acquire()
+
+        async def worker():
+            try:
+                await asyncio.sleep(10)
+            finally:
+                await pool.release(page)
+
+        task = asyncio.create_task(worker())
+        await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert page.closed
+        assert browser.new_pages == 1
 
     async def test_runtime_collects_links_until_limit(self):
         class Pool:
