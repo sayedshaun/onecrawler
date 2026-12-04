@@ -33,6 +33,9 @@ PAGE_BUDGET = 20_000
 MAX_PLANS = 10
 MAX_FAILED = 3
 
+# Tries at one model call, for a server that times out or drops the connection.
+ASK_ATTEMPTS = 2
+
 SameSite = Callable[[str], bool]
 
 
@@ -205,8 +208,13 @@ class Navigator:
         return plan
 
     async def _ask(self, prompt: str) -> Optional[NavigationPlan]:
-        self.calls += 1
-        return await ask(self.llm, prompt, NavigationPlan, SYSTEM_PROMPT)
+        # A busy or briefly unreachable server is asked once more.
+        for _ in range(ASK_ATTEMPTS):
+            self.calls += 1
+            plan = await ask(self.llm, prompt, NavigationPlan, SYSTEM_PROMPT)
+            if plan is not None:
+                return plan
+        return None
 
     def _plan_count(self, site: str) -> int:
         return sum(1 for (s, _), p in self._plans.items() if s == site and p)

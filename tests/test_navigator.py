@@ -335,6 +335,20 @@ class TestNavigator:
         assert second.kind == "listing"
         assert navigator.calls == 2
 
+    async def test_a_failed_model_call_is_tried_once_more(self, monkeypatch):
+        from onecrawler.crawler.navigator import navigator as navigator_module
+
+        replies = [None, GOOD]
+
+        async def ask(llm, prompt, schema, system):
+            return replies.pop(0)
+
+        monkeypatch.setattr(navigator_module, "ask", ask)
+        navigator = Navigator(FakeLLM())
+
+        assert await navigator._ask("plan this") == GOOD
+        assert navigator.calls == 2
+
     async def test_a_content_page_is_kept_as_it_is(self):
         article = NavigationPlan(
             page_kind="content",
