@@ -139,6 +139,7 @@ nav:
   - Getting Started:
     - Installation: installation.md
     - Quick Start: quick-start.md
+    - Command-Line Interface: cli.md
     - Configuration: configuration.md
   - Packages:
     - Filters: packages/filters.md

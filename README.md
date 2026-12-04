@@ -122,7 +122,7 @@ docker run -it --rm -v $(pwd):/app onecrawler python your_script.py
 
 ### Run the Built-in CLI with Docker
 ```bash
-docker run --rm onecrawler python -m onecrawler crawl https://example.com --limit 20
+docker run --rm onecrawler onecrawler crawl https://example.com --limit 20
 ```
 
 ---
@@ -132,10 +132,14 @@ docker run --rm onecrawler python -m onecrawler crawl https://example.com --limi
 For a quick one-off crawl without writing a script:
 
 ```bash
-python -m onecrawler crawl https://example.com --limit 20 --concurrency 5
+onecrawler install-browser                                   # once per machine
+onecrawler crawl https://example.com -n 20                    # watch it in the terminal
+onecrawler crawl https://example.com -n 20 -o pages.jsonl     # save the pages
+onecrawler links https://example.com -i '/blog/*' > urls.txt  # list links only
+onecrawler sitemap https://example.com                        # URLs from sitemaps, no browser
 ```
 
-Each extracted page is printed to stdout as a JSON line. Run `python -m onecrawler crawl --help` for the full flag list (`--strategy`, `--format`, `--include`, `--exclude`). The CLI covers heuristic-strategy crawling only — proxies, GenAI extraction, and human-behavior simulation need the Python API below.
+In a terminal you get live progress and a summary; piped or redirected, results stream as JSON lines. Run `onecrawler --help`, or see the [CLI guide](https://sayedshaun.github.io/onecrawler/cli/). Proxies, GenAI extraction, and human-behavior simulation need the Python API below.
 
 ---
 

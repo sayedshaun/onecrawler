@@ -25,31 +25,15 @@ extraction or browser-backed scraping.
 
 ## Command-Line Interface
 
-For a quick one-off crawl without writing a script, use the built-in CLI. It
-wraps `Crawler` with the heuristic scraping strategy and prints one JSON
-object per extracted page to stdout as it's found:
+For a quick one-off crawl without writing a script:
 
 ```bash
-python -m onecrawler crawl https://example.com --limit 20 --concurrency 5
+onecrawler install-browser
+onecrawler crawl https://example.com -n 20 -o pages.jsonl
 ```
 
-```bash
-python -m onecrawler crawl --help
-```
-
-| Flag | Maps to `Settings` field | Default |
-|------|---------------------------|---------|
-| `--limit` | `link_extraction_limit` | `50` |
-| `--concurrency` | `concurrency` | `10` |
-| `--strategy {shallow,deep}` | `link_extraction_strategy` | `deep` |
-| `--format {markdown,json,xml,xmltei}` | `scraping_output_format` | `json` |
-| `--include PATTERN` (repeatable) | `include_link_patterns` | none |
-| `--exclude PATTERN` (repeatable) | `exclude_link_patterns` | none |
-
-!!! note "Library-first, CLI for the common case"
-    The CLI only covers heuristic-strategy crawling with the flags above.
-    Proxies, GenAI extraction, and human-behavior simulation need the Python
-    API — see the workflows below.
+In a terminal it shows live progress; piped, it prints one JSON object per page.
+See the [Command-Line Interface](cli.md) page for every command and option.
 
 ## Best First Workflow: Sitemap Then Scrape
 
