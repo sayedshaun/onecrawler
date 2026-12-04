@@ -96,25 +96,13 @@ class GoogleChrome:
 
             self.playwright = await async_playwright().start()
 
-            self.browser = await self.playwright.chromium.launch(
-                headless=self.settings.headless,
-                slow_mo=self.settings.slow_mo,
-                args=self.settings.args,
-                executable_path=self.settings.executable_path,
-                channel=self.settings.channel,
-                env=self.settings.env,
-            )
-
-            if self._rotates_proxies():
-                self.context = None
-            else:
-                default_proxy = self.settings.proxy
-                if self.proxy_pool and self.proxy_pool.proxies:
-                    default_proxy = self.proxy_pool.next()
-
-                self.context = await self.browser.new_context(
-                    **self._context_kwargs(default_proxy)
-                )
+            # A failed launch (no Chromium installed, say) would otherwise leave the
+            # Playwright driver process running, since no caller reaches close().
+            try:
+                await self._launch()
+            except Exception:
+                await self._release()
+                raise
 
             self._started = True
             self._closed = False
@@ -190,20 +178,48 @@ class GoogleChrome:
                 return
 
             self._closed = True
+            await self._release()
 
-            if self.context:
-                with suppress(Exception):
-                    await self.context.close()
-                self.context = None
+    async def _launch(self):
+        self.browser = await self.playwright.chromium.launch(
+            headless=self.settings.headless,
+            slow_mo=self.settings.slow_mo,
+            args=self.settings.args,
+            executable_path=self.settings.executable_path,
+            channel=self.settings.channel,
+            env=self.settings.env,
+        )
 
-            if self.browser:
-                with suppress(Exception):
-                    await self.browser.close()
-                self.browser = None
+        if self._rotates_proxies():
+            self.context = None
+            return
 
-            if self.playwright:
-                with suppress(Exception):
-                    await self.playwright.stop()
-                self.playwright = None
+        default_proxy = self.settings.proxy
+        if self.proxy_pool and self.proxy_pool.proxies:
+            default_proxy = self.proxy_pool.next()
 
-            self._started = False
+        self.context = await self.browser.new_context(
+            **self._context_kwargs(default_proxy)
+        )
+
+    async def _release(self):
+        """Closes whatever of the context, browser and Playwright is open.
+
+        Called with the lifecycle lock held.
+        """
+        if self.context:
+            with suppress(Exception):
+                await self.context.close()
+            self.context = None
+
+        if self.browser:
+            with suppress(Exception):
+                await self.browser.close()
+            self.browser = None
+
+        if self.playwright:
+            with suppress(Exception):
+                await self.playwright.stop()
+            self.playwright = None
+
+        self._started = False
