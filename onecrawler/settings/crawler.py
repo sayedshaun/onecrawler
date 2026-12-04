@@ -1,7 +1,7 @@
 import logging
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import List, Literal, Optional
+from typing import List, Literal, Optional, Tuple
 
 from ..proxy.pool import ProxyPool
 from .browser import BrowserSettings
@@ -92,6 +92,11 @@ class Settings:
             link.
         max_load_more (int): Clicks on a listing page's "load more" control, at
             most, when a navigator found one.
+        listing_pages (Optional[Tuple[int, int]]): With a navigator, keep only the
+            items on these pages of the start listing, first and last included:
+            ``(10, 15)``. Pages are counted along the next-page link and "load more"
+            clicks (each click is a page); the listing's sub-sections are not
+            followed. ``None`` (the default) keeps every page's items.
         concurrency (int): Number of concurrent workers/pages.
         max_retries (int): Number of retries for failed requests/actions.
         request_timeout (int): Timeout for requests in seconds.
@@ -125,6 +130,7 @@ class Settings:
     genai: Optional[LLMSettings] = None
     navigator: Optional[LLMSettings] = None
     max_load_more: int = 20
+    listing_pages: Optional[Tuple[int, int]] = None
 
     concurrency: int = 10
     max_retries: int = 2
@@ -169,6 +175,14 @@ class Settings:
                 f"logging_level must be one of {_LOGGING_LEVELS} or None, "
                 f"got {self.logging_level!r}"
             )
+
+        if self.listing_pages is not None:
+            first, last = self.listing_pages
+            if not 1 <= first <= last:
+                raise ValueError(
+                    "listing_pages must be (first, last) with 1 <= first <= last, "
+                    f"got {self.listing_pages!r}"
+                )
 
         if self.concurrency < 1:
             raise ValueError(f"concurrency must be >= 1, got {self.concurrency}")

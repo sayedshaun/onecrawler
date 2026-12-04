@@ -15,6 +15,11 @@ class TestCrawlerSettings:
         assert "--first-only" in first.browser_settings.args
         assert "--first-only" not in second.browser_settings.args
 
+    @pytest.mark.parametrize("pages", [(0, 3), (5, 2)])
+    def test_listing_pages_must_count_from_one_upwards(self, pages):
+        with pytest.raises(ValueError, match="listing_pages"):
+            crawler_module.Settings(listing_pages=pages)
+
     def test_genai_strategy_requires_genai_settings(self):
         with pytest.raises(ValueError, match="genai settings is required"):
             crawler_module.Settings(scraping_strategy="genai")

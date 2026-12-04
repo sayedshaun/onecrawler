@@ -313,15 +313,18 @@ class FakeNavigator:
     def __init__(self, visit):
         self.result, self.seen = visit, []
 
-    async def visit(self, page, url, same_site, wanted):
-        self.seen.append(url)
-        return self.result
+    async def visit(self, page, url, same_site, wanted, max_clicks=None):
+        self.seen.append((url, max_clicks))
+        result = self.result
+        return result(url) if callable(result) else result
 
 
-def _runtime(navigator, include=None) -> CrawlerRuntime:
+def _runtime(navigator, include=None, listing_pages=None) -> CrawlerRuntime:
     runtime = CrawlerRuntime.__new__(CrawlerRuntime)
     runtime.navigator = navigator
     runtime._roles = {}
+    runtime.listing_pages = listing_pages
+    runtime._page_numbers = {}
     runtime.stop_event = asyncio.Event()
     runtime.include_pattern = include
     runtime.exclude_pattern = None
@@ -405,3 +408,76 @@ class TestCrawlingByThePlan:
 
         assert runtime.kept == runtime.scheduler.added == []
         assert runtime.navigator is not None
+
+
+def _page(n: int) -> str:
+    return LIST if n == 1 else f"{LIST}?page={n}"
+
+
+def _numbered_listing(url: str) -> Visit:
+    """A list with a next-page link and no "load more": two stories a page."""
+    n = 1 if url == LIST else int(url.rsplit("=", 1)[1])
+    stories = [f"{SITE}/politics/{n}{i}" for i in (1, 2)]
+    return Visit(
+        "listing",
+        stories,
+        [_page(n + 1), f"{SITE}/politics/bnp"],
+        [_page(n + 1)],
+        [stories],
+    )
+
+
+class TestPageRange:
+    async def _crawl(self, runtime):
+        """Visits listings in the order scheduled, as the crawl would."""
+        await runtime._navigate(LIST, page=None)
+        done = {LIST}
+        while True:
+            todo = [
+                url
+                for url, _ in runtime.scheduler.added
+                if runtime._roles[url] == "listing" and url not in done
+            ]
+            if not todo:
+                return [url for url, _ in runtime.scheduler.added if url not in done]
+            done.add(todo[0])
+            await runtime._navigate(todo[0], page=None)
+
+    async def test_keeps_only_the_items_on_the_pages_asked_for(self):
+        runtime = _runtime(FakeNavigator(_numbered_listing), listing_pages=(3, 4))
+
+        await self._crawl(runtime)
+
+        items = [u for u, _ in runtime.scheduler.added if runtime._roles[u] == "item"]
+        assert items == [f"{SITE}/politics/{n}{i}" for n in (3, 4) for i in (1, 2)]
+
+    async def test_follows_next_pages_to_the_last_one_and_no_sub_sections(self):
+        navigator = FakeNavigator(_numbered_listing)
+        runtime = _runtime(navigator, listing_pages=(3, 4))
+
+        await self._crawl(runtime)
+
+        assert [url for url, _ in navigator.seen] == [_page(n) for n in (1, 2, 3, 4)]
+
+    async def test_each_load_more_click_is_a_page(self):
+        batches = [[f"{SITE}/politics/{n}"] for n in range(1, 6)]
+        visit = Visit("listing", sum(batches, []), [], [], batches)
+        navigator = FakeNavigator(visit)
+        runtime = _runtime(navigator, listing_pages=(2, 3))
+
+        await runtime._navigate(LIST, page=None)
+
+        assert runtime.scheduler.added == [
+            (f"{SITE}/politics/2", True),
+            (f"{SITE}/politics/3", True),
+        ]
+        assert navigator.seen == [(LIST, 2)]  # clicked through to page 3 only
+
+
+class TestLoadMoreBatches:
+    async def test_batches_split_the_items_by_click(self):
+        page = FakePage(listing(), on_click=loads_five_more())
+
+        result = await load_more(page, LIST, GOOD.load_more, _items, 10, wanted=100)
+
+        assert [len(batch) for batch in result.batches] == [5, 5, 5]

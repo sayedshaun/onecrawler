@@ -38,11 +38,18 @@ SameSite = Callable[[str], bool]
 
 @dataclass
 class Visit:
-    """What to do with a page: keep it as content, or follow its links."""
+    """What to do with a page: keep it as content, or follow its links.
+
+    ``pages`` is the next page and the other listings; ``next_page`` is the next page
+    alone. ``batches`` splits ``items`` by page of the list: the page as loaded, then
+    what each "load more" click added.
+    """
 
     kind: str
     items: List[str] = field(default_factory=list)
     pages: List[str] = field(default_factory=list)
+    next_page: List[str] = field(default_factory=list)
+    batches: List[List[str]] = field(default_factory=list)
 
 
 class Navigator:
@@ -57,12 +64,19 @@ class Navigator:
         self._locks: dict[tuple, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def visit(
-        self, page, url: str, same_site: SameSite, wanted: int
+        self,
+        page,
+        url: str,
+        same_site: SameSite,
+        wanted: int,
+        max_clicks: Optional[int] = None,
     ) -> Optional[Visit]:
         """Plans the loaded ``page`` and returns what to keep and follow.
 
-        Returns None when no plan for this kind of page checks out. Links are read
-        against the URL the page landed on, which a redirect may have changed.
+        "Load more" is clicked until ``wanted`` items are on the page, at most
+        ``max_clicks`` times (``max_load_more`` when None). Returns None when no plan
+        for this kind of page checks out. Links are read against the URL the page landed
+        on, which a redirect may have changed.
         """
         url = getattr(page, "url", "") or url
         site = urlparse(url).netloc
@@ -85,19 +99,22 @@ class Navigator:
         if plan.page_kind != "listing":
             return Visit(plan.page_kind)
 
-        items = found.items
-        if plan.load_more and len(items) < wanted:
+        items, batches = found.items, [found.items]
+        clicks = self.max_load_more if max_clicks is None else max_clicks
+        if plan.load_more and len(items) < wanted and clicks > 0:
             clicked = await load_more(
                 page,
                 url,
                 plan.load_more,
                 lambda html: read_links(plan, html, url, same_site).items,
-                self.max_load_more,
+                clicks,
                 wanted,
             )
-            items = clicked.items
+            items, batches = clicked.items, clicked.batches
             logger.debug("Loaded more on %s %d times", url, clicked.clicks)
-        return Visit("listing", items, found.next_page + found.listings)
+        return Visit(
+            "listing", items, found.next_page + found.listings, found.next_page, batches
+        )
 
     async def _plan(
         self, page, url: str, same_site: SameSite, key: tuple

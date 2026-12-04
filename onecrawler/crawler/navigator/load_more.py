@@ -8,7 +8,7 @@ to load. Both end the clicking.
 import asyncio
 import contextlib
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, List
 from urllib.parse import urldefrag
 
@@ -23,9 +23,14 @@ CLICK_TIMEOUT_MS = 5000
 
 @dataclass
 class Clicks:
-    """What clicking did: every item link seen, and how the clicking ended."""
+    """What clicking did: every item link seen, per click, and how the clicking ended.
+
+    ``batches[0]`` holds the items on the page before any click, and ``batches[n]``
+    those the n-th click added: page n + 1 of the list.
+    """
 
     items: List[str]
+    batches: List[List[str]] = field(default_factory=list)
     clicks: int = 0
     left_page: str = ""
     added_nothing: bool = False
@@ -46,7 +51,7 @@ async def load_more(
     page, the page is loaded again at ``url`` so the caller finds it as it was.
     """
     items = read_items(await page.content())
-    result = Clicks(items=items)
+    result = Clicks(items=items, batches=[list(items)])
     while result.clicks < max_clicks and len(result.items) < wanted:
         if not await _click(page, xpath):
             break
@@ -65,6 +70,7 @@ async def load_more(
             result.added_nothing = True
             break
         result.items.extend(added)
+        result.batches.append(added)
     return result
 
 

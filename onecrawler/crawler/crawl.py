@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import logging
+import sys
 from typing import Any, AsyncGenerator, Callable, List, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -67,6 +68,7 @@ class CrawlerRuntime:
         content_filter: Optional[Callable[[dict], bool]] = None,
         keep_html: bool = False,
         navigator: Optional[Navigator] = None,
+        listing_pages: Optional[Tuple[int, int]] = None,
         wait_until: Optional[str] = None,
         timeout: Optional[int] = None,
         settle_delay: int = 0,
@@ -111,6 +113,10 @@ class CrawlerRuntime:
         self.content_filter = content_filter
         self.keep_html = keep_html
         self.navigator = navigator
+        # With a navigator: keep items only from these pages of the start listing,
+        # counted along its next-page links and "load more" clicks.
+        self.listing_pages = listing_pages
+        self._page_numbers: dict[str, int] = {}
         # What a queued URL is, under a navigator: "item" pages are kept as they
         # are, "listing" pages are planned. The start page has no role.
         self._roles: dict[str, str] = {}
@@ -340,9 +346,20 @@ class CrawlerRuntime:
             await self._extract_and_store(url, page)
             return
 
-        visit = await self.navigator.visit(
-            page, url, self.spider.same_origin, wanted=self.max_links
-        )
+        number = self._page_numbers.get(url, 1)
+        if self.listing_pages:
+            # Click through to the last page wanted, however many items that takes.
+            visit = await self.navigator.visit(
+                page,
+                url,
+                self.spider.same_origin,
+                wanted=sys.maxsize,
+                max_clicks=max(self.listing_pages[1] - number, 0),
+            )
+        else:
+            visit = await self.navigator.visit(
+                page, url, self.spider.same_origin, wanted=self.max_links
+            )
         if visit is None or visit.kind == "other":
             # Only the start page has no role: with no plan for it, the crawl would
             # end there.
@@ -358,9 +375,27 @@ class CrawlerRuntime:
             await self._extract_and_store(url, page)
             return
 
+        if self.listing_pages:
+            await self._follow_page_range(visit, number)
+            return
+
         # Items go first: they are the results, the listings only lead to more.
         await self._schedule_with_role(visit.items, "item", priority=True)
         await self._schedule_with_role(visit.pages, "listing")
+
+    async def _follow_page_range(self, visit, number: int):
+        """Keeps the items on the wanted pages of the start listing and follows its next
+        page until the last one; its sub-sections are other lists, left out."""
+        first, last = self.listing_pages
+        for offset, items in enumerate(visit.batches or [visit.items]):
+            if first <= number + offset <= last:
+                await self._schedule_with_role(items, "item", priority=True)
+
+        following = number + len(visit.batches or [visit.items])
+        if following <= last:
+            for link in visit.next_page:
+                self._page_numbers.setdefault(link, following)
+            await self._schedule_with_role(visit.next_page, "listing")
 
     async def _schedule_with_role(self, links, role: str, priority: bool = False):
         for link in links:
@@ -661,6 +696,7 @@ class Crawler(BaseEngine):
             content_filter=content_filter,
             keep_html=self.settings.keep_html,
             navigator=self.navigator,
+            listing_pages=self.settings.listing_pages,
             wait_until=self.settings.browser_settings.wait_until,
             timeout=self.settings.browser_settings.timeout,
             settle_delay=self.settings.browser_settings.settle_delay,
