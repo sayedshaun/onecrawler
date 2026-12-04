@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 from typing import Any, AsyncGenerator, List, Optional, Union
 from urllib.parse import urlparse
 
@@ -8,6 +9,7 @@ from ..utils.progress import make_progress_bar
 from .base import BaseEngine
 from .link.deep import BFSRuntime
 from .link.shallow import extract_url_from_current_page
+from .navigation import goto
 from .pool import BrowserPool
 from .scheduler import BFScheduler
 from .scraper.genai.executor import LLMConfigurationError, LLMStrategy
@@ -165,17 +167,44 @@ class Scraper(BaseEngine):
         async with self.semaphore:
 
             async def task():
-                return await asyncio.wait_for(
-                    self.strategy.extract(url),
-                    timeout=timeout,
-                )
+                # Kept HTML is loaded here and handed to the strategy, which would
+                # otherwise load the page itself and keep its HTML to itself.
+                if not self.settings.keep_html:
+                    extraction, html = self.strategy.extract(url), None
+                else:
+                    html = await self._load_html(url)
+                    extraction = self.strategy.extract(url, html=html)
+                return await asyncio.wait_for(extraction, timeout=timeout), html
 
-            result = await self._retry(task)
+            outcome = await self._retry(task)
 
-        if result is None:
+        if outcome is None or outcome[0] is None:
             return None
 
-        return {"url": url, "result": result}
+        result, html = outcome
+        item = {"url": url, "result": result}
+        if html is not None:
+            item["html"] = html
+        return item
+
+    async def _load_html(self, url: str) -> str:
+        browser_settings = self.settings.browser_settings
+        page = await self.browser.new_page()
+        try:
+            await asyncio.wait_for(
+                goto(
+                    page,
+                    url,
+                    wait_until=browser_settings.wait_until,
+                    timeout=browser_settings.timeout,
+                    settle_delay=browser_settings.settle_delay,
+                ),
+                timeout=self.timeout,
+            )
+            return await page.content()
+        finally:
+            with contextlib.suppress(Exception):
+                await page.close()
 
     async def stream(self, link: Union[str, List[str]]) -> AsyncGenerator[Any, None]:
         """Streams extracted results as they complete, in completion order.

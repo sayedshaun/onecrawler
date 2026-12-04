@@ -63,6 +63,7 @@ class CrawlerRuntime:
         concurrency: int = 5,
         streaming: bool = False,
         content_filter: Optional[Callable[[dict], bool]] = None,
+        keep_html: bool = False,
         wait_until: Optional[str] = None,
         timeout: Optional[int] = None,
         settle_delay: int = 0,
@@ -105,6 +106,7 @@ class CrawlerRuntime:
         self._active_lock = asyncio.Lock()
 
         self.content_filter = content_filter
+        self.keep_html = keep_html
         self._fatal_error: Optional[BaseException] = None
         self._link_allowed_cache: dict = {}
         self._origin_settled = False
@@ -218,6 +220,9 @@ class CrawlerRuntime:
             content = {"url": url, "result": content}
         else:
             content = {"text": content, "url": url}
+
+        if self.keep_html:
+            content["html"] = html
 
         if self.content_filter is not None and not self.content_filter(content):
             logger.debug("Content did not pass filter for %s", url)
@@ -573,6 +578,7 @@ class Crawler(BaseEngine):
             concurrency=self.settings.concurrency,
             streaming=streaming,
             content_filter=content_filter,
+            keep_html=self.settings.keep_html,
             wait_until=self.settings.browser_settings.wait_until,
             timeout=self.settings.browser_settings.timeout,
             settle_delay=self.settings.browser_settings.settle_delay,
