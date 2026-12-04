@@ -423,7 +423,15 @@ def _finish(
         )
 
 
-@app.command()
+# Examples sit in the epilog: the docstring formatter would break their URLs apart.
+_CRAWL_EXAMPLES = (
+    "[dim]onecrawler crawl https://example.com -n 20 -o pages.jsonl\n\n"
+    "onecrawler crawl https://example.com/news --ai-model gpt-4o-mini --pages 2-5"
+    "[/dim]"
+)
+
+
+@app.command(epilog=_CRAWL_EXAMPLES)
 def crawl(
     url: Url,
     limit: CrawlLimit = None,
@@ -447,12 +455,7 @@ def crawl(
     load_more: LoadMore = 20,
     pages: Pages = None,
 ) -> None:
-    """Crawl a site from URL and extract the content of each page.
-
-    [dim]onecrawler crawl https://example.com -n 20 -o pages.jsonl onecrawler crawl
-    https://example.com/news
-    --ai-model gpt-4o-mini[/dim]
-    """
+    """Crawl a site from URL and extract the content of each page."""
     settings = _settings(
         verbose,
         quiet,
