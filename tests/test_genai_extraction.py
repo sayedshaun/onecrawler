@@ -20,7 +20,6 @@ from onecrawler.crawler.scraper.genai.llms import GeminiLLM, OllamaLLM, OpenAILL
 from onecrawler.crawler.scraper.genai.prompt import SYSTEM_PROMPT
 
 
-
 class Page(BaseModel):
     title: str
 
@@ -58,7 +57,9 @@ class TestProvidersSendTheSystemPrompt:
     async def test_openai_sends_a_system_message_first(self):
         sent, transport = _capture(OPENAI_REPLY)
         llm = OpenAILLM(base_url="http://llm.test/v1")
-        llm.client = httpx.AsyncClient(base_url="http://llm.test/v1", transport=transport)
+        llm.client = httpx.AsyncClient(
+            base_url="http://llm.test/v1", transport=transport
+        )
 
         await llm.generate("the page", Page, system="the rules")
 
@@ -108,8 +109,7 @@ class TestPrompt:
         assert prompt.count("</page>") == 1
 
     def test_text_a_browser_hides_never_reaches_the_model(self):
-        """Hidden elements are the easiest place to plant instructions for the
-        model."""
+        """Hidden elements are the easiest place to plant instructions for the model."""
         strategy = _strategy(_capture(OPENAI_REPLY)[1])
         html = (
             "<p>shown</p><p hidden>a</p><p aria-hidden='true'>b</p>"
@@ -122,8 +122,8 @@ class TestPrompt:
 class TestProviderErrors:
     @pytest.mark.parametrize("status", [401, 403, 404])
     async def test_a_configuration_error_stops_extraction(self, status):
-        """A wrong key, model or URL fails every page alike; skipping each one would
-        end the crawl with no results and no reason."""
+        """A wrong key, model or URL fails every page alike; skipping each one would end
+        the crawl with no results and no reason."""
         strategy = _strategy(_capture({"error": "no"}, status=status)[1])
 
         with pytest.raises(LLMConfigurationError, match=str(status)):
@@ -156,8 +156,8 @@ def _scraper(strategy, timeout: float) -> Scraper:
 
 class TestScraper:
     async def test_request_timeout_does_not_cut_off_the_llm(self, monkeypatch):
-        """request_timeout bounds a page load; an LLM reply routinely takes longer
-        than the whole budget, and cutting it off paid for a call to throw it away."""
+        """request_timeout bounds a page load; an LLM reply routinely takes longer than
+        the whole budget, and cutting it off paid for a call to throw it away."""
         strategy = _strategy(_capture(OPENAI_REPLY)[1])
 
         async def slow_extract(url, html=None):
