@@ -16,7 +16,7 @@ def _make_scraper(extract):
     scraper = Scraper.__new__(Scraper)
     scraper._closed = False
     scraper.settings = types.SimpleNamespace(
-        show_progress=False, scraping_strategy="heuristic"
+        show_progress=False, scraping_strategy="heuristic", keep_html=False
     )
     scraper.semaphore = asyncio.Semaphore(5)
     scraper.retries = 1

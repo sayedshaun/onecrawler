@@ -144,7 +144,7 @@ def _scraper(strategy, timeout: float) -> Scraper:
     scraper = Scraper.__new__(Scraper)
     scraper._closed = False
     scraper.settings = types.SimpleNamespace(
-        show_progress=False, scraping_strategy="genai"
+        show_progress=False, scraping_strategy="genai", keep_html=False
     )
     scraper.semaphore = asyncio.Semaphore(5)
     scraper.retries = 2
@@ -193,6 +193,7 @@ def _runtime(extract) -> CrawlerRuntime:
     runtime.max_links = 10
     runtime.content_filter = None
     runtime.streaming = False
+    runtime.keep_html = False
     runtime.strategy = types.SimpleNamespace(extract=extract)
     return runtime
 
