@@ -55,6 +55,41 @@ class TestReadingThePage:
         assert 'class="next"' in result
         assert 'href="/politics/1"' in result
 
+    def test_long_runs_of_like_items_are_summed_up(self):
+        menu = "".join(
+            f'<li class="menu-item menu-item-{n}"><a href="/c/{n}">C{n}</a></li>'
+            for n in range(30)
+        )
+
+        result = skeleton(f"<html><body><ul>{menu}</ul></body></html>", 10_000)
+
+        assert result.count("<li") == 4
+        assert "[26 more like this]" in result
+
+    def test_a_long_page_shows_its_main_content_first(self):
+        # Unlike neighbours, so not summed up: a link, then a label, by turns.
+        menu = "".join(
+            f'<a href="/c/{n}">Section {n}</a><span>Label {n}</span>'
+            for n in range(200)
+        )
+        main = listing().split("<body>")[1].split("</body>")[0]
+        html = f"<html><body><nav>{menu}</nav>{main}</body></html>"
+
+        result = skeleton(html, 2_000)
+
+        assert result.startswith("<main")
+        assert 'class="next"' in result
+
+    def test_without_a_next_page_from_the_model_rel_next_is_used(self):
+        html = listing().replace(
+            "<head>", f'<head><link rel="next" href="{SITE}/politics/page/2">'
+        )
+        plan = GOOD.model_copy(update={"next_page": ""})
+
+        found = read_links(plan, html, LIST, same_site)
+
+        assert found.next_page == [f"{SITE}/politics/page/2"]
+
     def test_links_come_from_links_cards_or_hrefs(self):
         tree = parse(
             '<div class="card"><a href="/a">A</a></div>'

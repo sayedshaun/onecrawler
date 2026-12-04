@@ -52,6 +52,11 @@ _KEEP = {
 TEXT_LIMIT = 40
 ATTRIBUTE_LIMIT = 80
 
+# Like siblings in a row (menu entries, cards) the model sees before the rest are
+# summed up: enough to write an XPath for them, and the budget is left for what follows
+# them, such as the pager under a long list.
+RUN_SHOWN = 4
+
 
 def parse(html: str) -> etree._Element:
     # Encoded first: lxml refuses a str that carries an XML encoding declaration.
@@ -76,9 +81,66 @@ def skeleton(html: str, budget: int) -> str:
         element.attrib.update(kept)
         element.text = _shorten(element.text)
         element.tail = _shorten(element.tail)
+    _drop_empty(tree)
+    _collapse_runs(tree)
 
-    text = etree.tostring(tree, encoding="unicode", method="html")
-    return " ".join(text.split())[:budget]
+    text = _html(tree)
+    if len(text) > budget:
+        # Too long: the page's main content first, so what is cut is the chrome
+        # around it rather than the end of the list and its pager.
+        main = tree.xpath("//main | //*[@role='main']")
+        if main:
+            first = _html(main[0])
+            _remove(main[0])
+            text = first + " " + _html(tree)
+    return text[:budget]
+
+
+def _html(element) -> str:
+    return " ".join(etree.tostring(element, encoding="unicode", method="html").split())
+
+
+# What makes an element worth showing even with no text: a way to move on.
+_ACTIVE = {"a", "button", "input", "select", "link"}
+
+
+def _drop_empty(tree) -> None:
+    # Icons, spacers and backgrounds: no text, nothing to click.
+    for element in reversed(list(tree.iter(etree.Element))):
+        if element.tag in ("html", "body") or element.getparent() is None:
+            continue
+        if (
+            element.tag not in _ACTIVE
+            and not (element.text or "").strip()
+            and len(element) == 0
+        ):
+            _remove(element)
+
+
+def _collapse_runs(tree) -> None:
+    for parent in list(tree.iter(etree.Element)):
+        run: list = []
+        for child in list(parent) + [None]:
+            if run and (child is None or _signature(child) != _signature(run[0])):
+                if len(run) > RUN_SHOWN:
+                    for extra in run[RUN_SHOWN:]:
+                        parent.remove(extra)
+                    shown = run[RUN_SHOWN - 1]
+                    note = f" [{len(run) - RUN_SHOWN} more like this] "
+                    shown.tail = note + (shown.tail or "")
+                run = []
+            if child is not None and isinstance(child.tag, str):
+                run.append(child)
+
+
+def _signature(element) -> tuple:
+    # Numbered classes (menu-item-1234, post-98) tell like items apart; they are not
+    # what makes them alike.
+    classes = element.get("class", "").split()
+    return (element.tag, tuple(sorted(c for c in classes if not _DIGIT.search(c))))
+
+
+_DIGIT = re.compile(r"\d")
 
 
 def _remove(node) -> None:

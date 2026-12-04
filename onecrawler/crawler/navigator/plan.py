@@ -7,6 +7,8 @@ from pydantic import BaseModel
 
 from .dom import find, link_urls, parse
 
+_REL_NEXT = "//link[@rel='next'] | //a[@rel='next']"
+
 # Fewer item links than this and a page is not the listing a plan was made for.
 MIN_ITEMS = 2
 
@@ -47,9 +49,12 @@ def read_links(
 
     items = links(plan.item_links)
     item_set = set(items)
+    # Without one from the model, the page's own rel="next", where CMSs name the
+    # next page of a list.
+    next_page = links(plan.next_page) if plan.next_page.strip() else links(_REL_NEXT)
     return PageLinks(
         items=items,
-        next_page=[u for u in links(plan.next_page) if u not in item_set][:1],
+        next_page=[u for u in next_page if u not in item_set][:1],
         listings=[u for u in links(plan.listing_links) if u not in item_set],
         has_load_more=bool(find(tree, plan.load_more)),
     )
