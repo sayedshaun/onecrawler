@@ -121,6 +121,30 @@ class TestCrawl:
 
         assert FakeEngine.seen_settings.keep_html is True
 
+    def test_ai_model_plans_the_crawl(self, monkeypatch):
+        monkeypatch.delenv("ONECRAWLER_API_KEY", raising=False)
+        invoke(
+            "crawl",
+            "https://example.com",
+            "--ai-model",
+            "gemma",
+            "--ai-base-url",
+            "http://localhost:8080/v1",
+            "--load-more",
+            "5",
+        )
+
+        settings = FakeEngine.seen_settings
+        assert settings.navigator.model_name == "gemma"
+        assert settings.navigator.base_url == "http://localhost:8080/v1"
+        assert settings.navigator.provider_kwargs == {"temperature": 0}
+        assert settings.max_load_more == 5
+
+    def test_without_ai_model_every_link_is_followed(self):
+        invoke("crawl", "https://example.com")
+
+        assert FakeEngine.seen_settings.navigator is None
+
     def test_no_pages_is_a_failure(self):
         """An unreachable seed only logs a warning; a script must not read the empty
         result as success."""

@@ -16,6 +16,7 @@ import typer
 from ..crawler import Crawler, LinkExtractor, Scraper
 from ..crawler.map.sitemap import SiteMap
 from ..settings import BrowserSettings, Settings
+from ..settings.genai import LLMSettings
 from ..settings.sitemap import SitemapSettings
 from ..version import __version__
 from .display import (
@@ -54,6 +55,12 @@ class Extractor(str, Enum):
     markdownify = "markdownify"
 
 
+class Provider(str, Enum):
+    openai = "openai"
+    google = "google"
+    ollama = "ollama"
+
+
 class Format(str, Enum):
     json = "json"
     markdown = "markdown"
@@ -79,6 +86,7 @@ _FILTER = "Filtering"
 _EXTRACT = "Extraction"
 _OUTPUT = "Output"
 _BROWSER = "Browser"
+_NAVIGATE = "AI navigation"
 
 Url = Annotated[
     str, typer.Argument(callback=_http_url, help="Start URL (http:// or https://).")
@@ -229,6 +237,62 @@ Timeout = Annotated[
     ),
 ]
 
+NavigateWith = Annotated[
+    Optional[str],
+    typer.Option(
+        "--ai-model",
+        metavar="MODEL",
+        help="Let this model plan the crawl: once per kind of listing page it "
+        "names the item links, the next page, the [b]load more[/b] control and "
+        "the links to more of the list; every other page costs no model call.",
+        rich_help_panel=_NAVIGATE,
+        show_default=False,
+    ),
+]
+NavigateBaseUrl = Annotated[
+    Optional[str],
+    typer.Option(
+        "--ai-base-url",
+        help="The OpenAI-compatible API to call, if not OpenAI's own.",
+        rich_help_panel=_NAVIGATE,
+        show_default=False,
+    ),
+]
+NavigateApiKey = Annotated[
+    Optional[str],
+    typer.Option(
+        "--ai-api-key",
+        envvar="ONECRAWLER_API_KEY",
+        help="The provider's API key; not needed for a local server.",
+        rich_help_panel=_NAVIGATE,
+        show_default=False,
+    ),
+]
+LoadMore = Annotated[
+    int,
+    typer.Option(
+        "--load-more",
+        min=0,
+        metavar="CLICKS",
+        help="Clicks, at most, on a listing page's [b]load more[/b] control.",
+        rich_help_panel=_NAVIGATE,
+    ),
+]
+
+
+def _navigator(
+    model: Optional[str], base_url: Optional[str], api_key: Optional[str]
+) -> Optional[LLMSettings]:
+    if model is None:
+        return None
+    return LLMSettings(
+        provider="openai",
+        model_name=model,
+        base_url=base_url,
+        api_key=api_key,
+        provider_kwargs={"temperature": 0},
+    )
+
 
 def _version(value: bool) -> None:
     if value:
@@ -339,10 +403,16 @@ def crawl(
     quiet: Quiet = False,
     show_browser: ShowBrowser = False,
     timeout: Timeout = 30,
+    ai_model: NavigateWith = None,
+    ai_base_url: NavigateBaseUrl = None,
+    ai_api_key: NavigateApiKey = None,
+    load_more: LoadMore = 20,
 ) -> None:
     """Crawl a site from URL and extract the content of each page.
 
-    [dim]onecrawler crawl https://example.com -n 20 -o pages.jsonl[/dim]
+    [dim]onecrawler crawl https://example.com -n 20 -o pages.jsonl onecrawler crawl
+    https://example.com/news
+    --ai-model gpt-4o-mini[/dim]
     """
     settings = _settings(
         verbose,
@@ -358,6 +428,8 @@ def crawl(
         scraping_output_format=output_format.value,
         exclude_selectors=exclude_selector,
         keep_html=keep_html,
+        navigator=_navigator(ai_model, ai_base_url, ai_api_key),
+        max_load_more=load_more,
     )
     sink = _destination(output, json_output)
     display = _display(sink, quiet, verbose)
