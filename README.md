@@ -54,7 +54,7 @@ async with Scraper(settings) as scraper_engine:
 | **Content extraction** | Heuristic extraction with `trafilatura` for fast article-like content |
 | **Markdown conversion** | Whole-page HTML-to-Markdown fallback for pages heuristic extraction can't handle (non-article, e-commerce, dashboards) |
 | **GenAI extraction** | Optional model-assisted extraction for strongly typed Pydantic outputs |
-| **Output formats** | `markdown`, `json`, `xml`, `xmltei` |
+| **Output formats** | `markdown`, `json` |
 | **Proxy support** | Single proxy or rotating proxy pools for browser and sitemap workflows |
 | **Browser controls** | Viewport, user agent, locale, timezone, storage state, and runtime settings |
 

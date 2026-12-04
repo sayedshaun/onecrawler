@@ -34,7 +34,7 @@ settings = Settings(
 | `include_link_patterns` | `None` | Allow-list URL paths such as `["/news/*"]` |
 | `exclude_link_patterns` | `None` | Deny-list URL paths such as `["/admin/*"]` |
 | `scraping_strategy` | `"heuristic"` | `heuristic`, `genai`, or `markdownify` extraction |
-| `scraping_output_format` | `"json"` | `markdown`, `json`, `xml`, or `xmltei` (ignored by `markdownify`, which always returns markdown) |
+| `scraping_output_format` | `"json"` | `markdown` or `json` (ignored by `markdownify`, which always returns markdown) |
 | `exclude_selectors` | `None` | CSS selectors (e.g. `["nav", "footer"]`) to strip before HTML-to-Markdown conversion; used by `markdownify` and `genai` |
 | `concurrency` | `10` | Number of async workers |
 | `max_retries` | `2` | Retry attempts for transient failures |
