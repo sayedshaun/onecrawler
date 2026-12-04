@@ -232,6 +232,7 @@ genai=LLMSettings(
 | `base_url` | `str` | Optional | `None` | Custom endpoint URL (required for Ollama) |
 | `timeout` | `float` | No | `None` | Per-provider request timeout override (seconds); uses the provider default when unset |
 | `provider_kwargs` | `dict[str, Any]` | No | `None` | Provider-specific keyword arguments |
+| `extraction` | `"per_page"` or `"rules"` | No | `"per_page"` | `"rules"` learns XPath rules once per site and extracts later pages without the model; see [Learned Rules](packages/scraping.md#learned-rules) |
 
 ### Usage Tips
 

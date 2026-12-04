@@ -199,6 +199,82 @@ own.
     extracted values as untrusted input: never let them trigger an action, such as a
     purchase, a message or a database write, without checking them.
 
+### Learned Rules
+
+Sending every page to a model is slow and costs a call per page. For a site whose
+pages share a template (a news section, a shop's listing, search results), the model
+can instead write extraction rules once, and the rules extract every later page with
+no model at all:
+
+```python
+from pydantic import BaseModel
+from onecrawler import Settings, LLMSettings, Crawler
+
+class Story(BaseModel):
+    title: str
+    link: str
+    summary: str | None = None
+
+class Section(BaseModel):
+    stories: list[Story]
+
+settings = Settings(
+    scraping_strategy="genai",
+    genai=LLMSettings(
+        provider="openai",
+        model_name="gpt-4o-mini",
+        api_key="your-api-key",
+        output_schema=Section,
+        extraction="rules",
+    ),
+)
+```
+
+How it works, per site:
+
+1. On the first page, the model makes two calls, one after the other: one writes
+   XPath rules from a cut-down copy of the page (menus, scripts and styling removed),
+   one extracts the page directly.
+2. The rules run on that page and are checked: every rule must find something, and
+   what the rules read must match the model's own extraction. If not, the model is
+   told what went wrong and corrects the rules, up to twice.
+3. Rules that check out extract every later page of the same template. A page they
+   do not fit (another template) goes to the model, and teaches a set of rules for
+   that template, up to five per site.
+4. A site where rules never check out, after three tries, goes back to sending each
+   page to the model. Results stay correct either way; only the cost changes.
+
+A listing page can show items in several layouts (a lead story, featured cards, a
+plain list); the model writes rules for each layout and the results come back in page
+order, with an item that shows twice merged into one.
+
+Rules read text from the page, so `output_schema` must be made of text, number, URL
+and date fields, lists of those, and lists of objects made of those. Numbers are read
+out of text such as `£1,204.50` and in any script's digits. For a schema with deeper
+nesting, extraction warns and sends every page to the model.
+
+Rules copy what the page shows. A field that needs interpretation (a summary in
+your own words, a date the page writes as "yesterday") is left as written; when the
+model's own extraction of the first page disagrees, the rules fail the check and
+every page goes to the model. When the run ends, the log says how many pages the
+rules extracted and how many the model did.
+
+Rules run leniently, so a rule that points at the right element still reads the
+right value when the model leaves off `/text()` or `/@href`, writes a class as a tag
+or as a whole class list, or gets the depth wrong. How many of a page's layouts the
+rules cover still depends on the model: a small local model may write rules for the
+lead stories and miss the plain list below them, and the rules then extract only
+what they cover. Use the most capable model you can for learning; it runs once per
+site.
+
+The rules read every item in the layouts they cover, which on a section page can
+include stories the site features from other sections. To keep one section's, filter
+on the link:
+
+```python
+stories = [s for s in result.stories if "/national/" in s.link]
+```
+
 ### Batch Scraping
 
 ```python
