@@ -187,6 +187,7 @@ class TestPipeline:
                 provider_kwargs=self.mock_settings.genai.provider_kwargs,
                 timeout=self.mock_settings.genai.timeout,
                 think=self.mock_settings.genai.think,
+                extraction=self.mock_settings.genai.extraction,
                 exclude_selectors=self.mock_settings.exclude_selectors,
                 browser=mock_chrome_instance,
             )
