@@ -32,13 +32,20 @@ class OllamaLLM(BaseLLM):
     def _url(self, path: str) -> str:
         return f"{self.base_url}{path}"
 
-    async def generate(self, prompt: str, schema: Optional[Type[T]] = None) -> T | str:
+    async def generate(
+        self,
+        prompt: str,
+        schema: Optional[Type[T]] = None,
+        system: Optional[str] = None,
+    ) -> T | str:
         payload: dict[str, Any] = {
             "model": self.model,
             "prompt": prompt,
             "stream": False,
             "think": self.think,
         }
+        if system:
+            payload["system"] = system
 
         if self.options:
             payload["options"] = self.options

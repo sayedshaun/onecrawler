@@ -10,7 +10,7 @@ from .link.deep import BFSRuntime
 from .link.shallow import extract_url_from_current_page
 from .pool import BrowserPool
 from .scheduler import BFScheduler
-from .scraper.genai.executor import LLMStrategy
+from .scraper.genai.executor import LLMConfigurationError, LLMStrategy
 from .scraper.heuristic.script import HeuristicStrategy
 from .scraper.markdown.script import MarkdownifyStrategy
 from .spider import LinkSpider
@@ -133,7 +133,7 @@ class Scraper(BaseEngine):
             try:
                 return await fn()
 
-            except asyncio.CancelledError:
+            except (asyncio.CancelledError, LLMConfigurationError):
                 raise
 
             except Exception as e:
@@ -157,13 +157,17 @@ class Scraper(BaseEngine):
         GenAI ``output_schema`` model instance) and regardless of completion order in
         ``stream()``.
         """
+        # request_timeout bounds a page load. An LLM extraction is a page load plus a
+        # model call that routinely takes longer than the whole budget; the strategy
+        # already bounds each part (the browser's timeout, then LLMSettings.timeout).
+        timeout = None if isinstance(self.strategy, LLMStrategy) else self.timeout
 
         async with self.semaphore:
 
             async def task():
                 return await asyncio.wait_for(
                     self.strategy.extract(url),
-                    timeout=self.timeout,
+                    timeout=timeout,
                 )
 
             result = await self._retry(task)
@@ -214,6 +218,12 @@ class Scraper(BaseEngine):
                         yield result
 
                 except asyncio.CancelledError:
+                    raise
+
+                except LLMConfigurationError:
+                    # Every remaining page would fail the same way.
+                    for pending in tasks:
+                        pending.cancel()
                     raise
 
                 except Exception as e:

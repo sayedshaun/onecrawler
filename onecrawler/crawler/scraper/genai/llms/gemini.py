@@ -29,7 +29,12 @@ class GeminiLLM(BaseLLM):
     def _url(self) -> str:
         return f"{self.base_url}/models/{self.model}:generateContent"
 
-    async def generate(self, prompt: str, schema: Optional[Type[T]] = None) -> T | str:
+    async def generate(
+        self,
+        prompt: str,
+        schema: Optional[Type[T]] = None,
+        system: Optional[str] = None,
+    ) -> T | str:
         payload: dict[str, Any] = {
             "contents": [
                 {
@@ -41,6 +46,9 @@ class GeminiLLM(BaseLLM):
                 }
             ]
         }
+
+        if system:
+            payload["systemInstruction"] = {"parts": [{"text": system}]}
 
         generation_config = dict(self.generation_config)
 

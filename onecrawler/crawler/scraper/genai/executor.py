@@ -3,14 +3,26 @@ import logging
 from typing import TYPE_CHECKING, Any, List, Optional
 
 import html_to_markdown as htm
+import httpx
 
 from .model import ModelManager
-from .prompt import STRUCTURED_PROMPT
+from .prompt import HIDDEN_SELECTORS, PAGE_PROMPT, SYSTEM_PROMPT
 
 if TYPE_CHECKING:
     from ....browser import GoogleChrome
 
 logger = logging.getLogger(__name__)
+
+# Statuses no retry can fix: a wrong key, a key without access, a wrong model or URL.
+_CONFIGURATION_STATUSES = {401, 403, 404}
+
+
+class LLMConfigurationError(RuntimeError):
+    """The LLM provider refused the request in a way no retry can fix.
+
+    Raised instead of skipping the page: every other page would fail the same way, so
+    a crawl should stop and say why rather than finish with no results.
+    """
 
 
 class LLMStrategy:
@@ -58,7 +70,7 @@ class LLMStrategy:
         self._conversion_options = htm.ConversionOptions(
             heading_style="atx",
             bullets="-",
-            exclude_selectors=list(exclude_selectors or []),
+            exclude_selectors=HIDDEN_SELECTORS + list(exclude_selectors or []),
         )
 
     async def initialize(self) -> None:
@@ -138,7 +150,9 @@ class LLMStrategy:
         return "\n".join(line.rstrip() for line in markdown.splitlines())
 
     def _build_prompt(self, markdown: str) -> str:
-        return STRUCTURED_PROMPT.format(markdown=markdown)
+        # A literal closing tag in the page would end the fence early and leave the
+        # rest of the page outside it.
+        return PAGE_PROMPT.format(markdown=markdown.replace("</page>", "</ page>"))
 
     async def _structured_output(self, markdown: Optional[str]) -> Optional[Any]:
         if not markdown:
@@ -149,15 +163,27 @@ class LLMStrategy:
         prompt = self._build_prompt(markdown)
 
         try:
-            response = await self.llm.generate(prompt, schema=schema)
-            with contextlib.suppress(Exception):
-                response = schema.model_validate(response)
-            return response
-        except Exception as exc:
-            logger.error(
-                "LLMStrategy._structured_output failed: %s", exc, exc_info=True
+            response = await self.llm.generate(
+                prompt, schema=schema, system=SYSTEM_PROMPT
             )
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status in _CONFIGURATION_STATUSES:
+                raise LLMConfigurationError(
+                    f"The LLM provider refused the request with {status} "
+                    f"{exc.response.reason_phrase}; check api_key, model_name and "
+                    "base_url"
+                ) from exc
+            logger.warning("LLM extraction failed: %s", exc)
             return None
+        except Exception as exc:
+            logger.warning("LLM extraction failed: [%s] %s", type(exc).__name__, exc)
+            logger.debug("LLM extraction failure detail", exc_info=True)
+            return None
+
+        with contextlib.suppress(Exception):
+            response = schema.model_validate(response)
+        return response
 
     async def close(self) -> None:
         await self.llm.close()
