@@ -37,6 +37,7 @@ settings = Settings(
 | `scraping_output_format` | `"json"` | `markdown`, `json`, `xml`, or `xmltei` (ignored by `markdownify`, which always returns markdown) |
 | `exclude_selectors` | `None` | CSS selectors (e.g. `["nav", "footer"]`) to strip before HTML-to-Markdown conversion; used by `markdownify` and `genai` |
 | `navigator` | `None` | An `LLMSettings` model that plans the crawl: once per kind of listing page it names the item links to keep, the next page, the "load more" control and the links to more of the list. `None` follows every link |
+| `listing_pages` | `None` | With `navigator`, keep only the items on these pages of the start listing, e.g. `(10, 15)`; each "load more" click counts as a page |
 | `max_load_more` | `20` | Clicks, at most, on a listing page's "load more" control when `navigator` is set |
 | `keep_html` | `False` | Add each page's rendered HTML to its result under `"html"`, for `Extractor` to read later |
 | `concurrency` | `10` | Number of async workers |

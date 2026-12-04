@@ -74,6 +74,7 @@ onecrawler scrape $(cat urls.txt) -x markdownify -o pages.json
 | `--ai-model MODEL` | crawl | `navigator` | none: follow every link |
 | `--ai-base-url`, `--ai-api-key` | crawl | `navigator` | OpenAI's API |
 | `--load-more CLICKS` | crawl | `max_load_more` | 20 |
+| `--pages FIRST-LAST` | crawl | `listing_pages` | every page |
 | `-o`, `--output FILE` | all but install-browser | | stdout |
 | `--json` | all but install-browser | | off |
 | `-v` | all but install-browser | | latest results only |
@@ -110,6 +111,19 @@ items. A part that fails is sent back to the model once, then dropped. Pages of 
 same layout share the plan, and the item pages themselves are kept with no model
 call, so a crawl of hundreds of pages costs a handful of calls. If no plan checks out
 on the start page, the crawl falls back to following every link.
+
+To keep only some pages of the list, give `--pages`:
+
+```bash
+onecrawler crawl https://example.com/politics --ai-model gpt-4o-mini --pages 10-15
+```
+
+Pages are counted from the URL you start at, along its next-page link; on a list that
+grows with "load more", each click counts as a page. When the next page's URL carries
+its number (`/page/2`, `?page=2`), the crawl goes straight to page 10's URL. Otherwise
+pages 1 to 9 are opened to reach it, and their stories are not kept; a "load more" list
+is clicked through. The list's sub-sections are not followed. `-n` still caps the pages
+kept.
 
 `--include` and `--exclude` filter the items kept, not the listing pages that lead
 to them. The model is called through an OpenAI-compatible API: OpenAI's own, or
