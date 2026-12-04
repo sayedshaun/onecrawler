@@ -71,6 +71,9 @@ onecrawler scrape $(cat urls.txt) -x markdownify -o pages.json
 | `-t`, `--timeout SECONDS` | crawl, links, scrape | `browser_settings.timeout` | 30 |
 | `--show-browser` | crawl, links, scrape | `browser_settings.headless = False` | off |
 | `--html` | crawl, scrape | `keep_html` | off |
+| `--ai-model MODEL` | crawl | `navigator` | none: follow every link |
+| `--ai-base-url`, `--ai-api-key` | crawl | `navigator` | OpenAI's API |
+| `--load-more CLICKS` | crawl | `max_load_more` | 20 |
 | `-o`, `--output FILE` | all but install-browser | | stdout |
 | `--json` | all but install-browser | | off |
 | `-v` | all but install-browser | | latest results only |
@@ -82,6 +85,44 @@ be given more than once.
 
 !!! note "Library-first, CLI for the common case"
     Proxies and human-behavior simulation need the Python API.
+
+## Crawling a Section with a Model
+
+Without a model, a crawl follows every same-site link: menus, sidebars and "most
+read" boxes lead it out of the section you started in. With `--ai-model`, a model
+plans the crawl instead:
+
+```bash
+onecrawler crawl https://example.com/politics -n 200 --ai-model gpt-4o-mini -o pages.jsonl
+```
+
+For each kind of listing page (a section front, its page 2, a sub-section), the model
+reads the page once and names, as XPath:
+
+- the links to the list's **items**, which are kept;
+- the **next page** of the list;
+- the **load more** control, which is clicked until it brings no new items;
+- **links to more of the list**: its sub-sections and archive.
+
+Each answer is checked on the live page before it is used: the items must be links on
+the site, the next page must be one, and "load more" is clicked once and must add
+items. A part that fails is sent back to the model once, then dropped. Pages of the
+same layout share the plan, and the item pages themselves are kept with no model
+call, so a crawl of hundreds of pages costs a handful of calls. If no plan checks out
+on the start page, the crawl falls back to following every link.
+
+`--include` and `--exclude` filter the items kept, not the listing pages that lead
+to them. The model is called through an OpenAI-compatible API: OpenAI's own, or
+any server that offers one:
+
+```bash
+onecrawler crawl https://example.com/politics --ai-model my-model \
+    --ai-base-url http://localhost:8080/v1 -c 1
+```
+
+The key is read from `--ai-api-key` or `ONECRAWLER_API_KEY`; a server that needs
+none takes none. How well the plan fits
+depends on the model: a small one may miss part of a list's layout.
 
 ## Structured Data with a Model
 
