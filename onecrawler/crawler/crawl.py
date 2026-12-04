@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from ..browser import GoogleChrome
 from ..settings.browser import BrowserSettings
-from ..settings.crawler import ScrapingStrategy
+from ..settings.crawler import NO_LIMIT, ScrapingStrategy
 from ..settings.simulation import HumanBehaviorSettings
 from ..utils.progress import make_progress_bar
 from .base import BaseEngine
@@ -466,7 +466,7 @@ class CrawlerRuntime:
 
     def _make_progress_bar(self):
         return make_progress_bar(
-            total=self.max_links,
+            total=None if self.max_links >= NO_LIMIT else self.max_links,
             desc="Crawling",
             unit="page",
             show_progress=self.show_progress,

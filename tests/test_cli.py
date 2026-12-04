@@ -144,6 +144,12 @@ class TestCrawl:
         invoke("crawl", "https://example.com", "--ai-model", "m", "--pages", "10-15")
 
         assert FakeEngine.seen_settings.listing_pages == (10, 15)
+        assert FakeEngine.seen_settings.link_extraction_limit > 1_000_000
+
+    def test_crawl_collects_50_pages_by_default(self):
+        invoke("crawl", "https://example.com")
+
+        assert FakeEngine.seen_settings.link_extraction_limit == 50
 
     @pytest.mark.parametrize("pages", ["15-10", "0-3", "ten"])
     def test_pages_rejects_a_bad_range(self, pages):

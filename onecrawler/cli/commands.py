@@ -16,6 +16,7 @@ import typer
 from ..crawler import Crawler, LinkExtractor, Scraper
 from ..crawler.map.sitemap import SiteMap
 from ..settings import BrowserSettings, Settings
+from ..settings.crawler import NO_LIMIT
 from ..settings.genai import LLMSettings
 from ..settings.sitemap import SitemapSettings
 from ..version import __version__
@@ -99,6 +100,17 @@ Limit = Annotated[
         min=1,
         help="Maximum number of results.",
         rich_help_panel=_CRAWL,
+    ),
+]
+CrawlLimit = Annotated[
+    Optional[int],
+    typer.Option(
+        "--limit",
+        "-n",
+        min=1,
+        help="Maximum number of results. Default 50, or none with --pages.",
+        rich_help_panel=_CRAWL,
+        show_default=False,
     ),
 ]
 Concurrency = Annotated[
@@ -414,7 +426,7 @@ def _finish(
 @app.command()
 def crawl(
     url: Url,
-    limit: Limit = 50,
+    limit: CrawlLimit = None,
     concurrency: Concurrency = 10,
     strategy: LinkStrategy = Strategy.deep,
     include: Include = None,
@@ -464,7 +476,9 @@ def crawl(
 
     async def go() -> None:
         try:
-            with display.track(f"Crawling {urlparse(url).netloc}", total=limit):
+            cap = settings.link_extraction_limit
+            total = None if cap >= NO_LIMIT else cap
+            with display.track(f"Crawling {urlparse(url).netloc}", total=total):
                 async with Crawler(settings) as crawler:
                     await _emit(
                         crawler.stream(url),

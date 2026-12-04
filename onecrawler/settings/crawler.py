@@ -1,4 +1,5 @@
 import logging
+import sys
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import List, Literal, Optional, Tuple
@@ -58,6 +59,10 @@ _OUTPUT_FORMATS = tuple(s.value for s in OutputFormat)
 _PROXY_ROTATION_METHODS = tuple(s.value for s in ProxyRotationMethod)
 _LOGGING_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 
+# Pages collected when no limit is given, and the limit that means none.
+DEFAULT_LINK_LIMIT = 50
+NO_LIMIT = sys.maxsize
+
 
 @dataclass
 class Settings:
@@ -69,7 +74,9 @@ class Settings:
     Attributes:
         sitemap (SitemapSettings): Configuration for sitemap discovery.
         link_extraction_strategy (Literal["shallow", "deep"]): Strategy for finding links on pages.
-        link_extraction_limit (int): Maximum number of valid links to extract per run.
+        link_extraction_limit (Optional[int]): Maximum number of pages to collect per
+            run. ``None`` (the default) means 50, or no cap when ``listing_pages``
+            is set, since the page range already says where to stop.
         include_link_patterns (Optional[List[str]]): Wildcard patterns for links to include.
         exclude_link_patterns (Optional[List[str]]): Wildcard patterns for links to exclude.
         scraping_strategy (Literal["heuristic", "genai", "markdownify"]): Strategy for content extraction.
@@ -117,7 +124,7 @@ class Settings:
     sitemap: SitemapSettings = field(default_factory=SitemapSettings)
 
     link_extraction_strategy: Literal["shallow", "deep"] = "deep"
-    link_extraction_limit: int = 50
+    link_extraction_limit: Optional[int] = None
 
     include_link_patterns: Optional[List[str]] = None
     exclude_link_patterns: Optional[List[str]] = None
@@ -150,6 +157,10 @@ class Settings:
 
     def __post_init__(self):
         """Validates settings after initialization."""
+        if self.link_extraction_limit is None:
+            self.link_extraction_limit = (
+                NO_LIMIT if self.listing_pages else DEFAULT_LINK_LIMIT
+            )
         if self.link_extraction_strategy not in _LINK_EXTRACTION_STRATEGIES:
             raise ValueError(
                 "link_extraction_strategy must be one of "

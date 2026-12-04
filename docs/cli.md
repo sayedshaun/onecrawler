@@ -60,7 +60,7 @@ onecrawler scrape $(cat urls.txt) -x markdownify -o pages.json
 
 | Option | Commands | Maps to | Default |
 |--------|----------|---------|---------|
-| `-n`, `--limit` | crawl, links, sitemap | `link_extraction_limit` (sitemap: `sitemap.max_pages`) | 50 (sitemap: 500) |
+| `-n`, `--limit` | crawl, links, sitemap | `link_extraction_limit` (sitemap: `sitemap.max_pages`) | 50; none for crawl with `--pages` (sitemap: 500) |
 | `-c`, `--concurrency` | crawl, links, scrape | `concurrency` | 10 |
 | `-s`, `--strategy deep\|shallow` | crawl, links | `link_extraction_strategy` | `deep` |
 | `-i`, `--include PATTERN` | crawl, links | `include_link_patterns` | none |
@@ -122,8 +122,8 @@ Pages are counted from the URL you start at, along its next-page link; on a list
 grows with "load more", each click counts as a page. When the next page's URL carries
 its number (`/page/2`, `?page=2`), the crawl goes straight to page 10's URL. Otherwise
 pages 1 to 9 are opened to reach it, and their stories are not kept; a "load more" list
-is clicked through. The list's sub-sections are not followed. `-n` still caps the pages
-kept.
+is clicked through. The list's sub-sections are not followed. With `--pages`, there is
+no limit on the pages kept unless you give `-n`.
 
 `--include` and `--exclude` filter the items kept, not the listing pages that lead
 to them. The model is called through an OpenAI-compatible API: OpenAI's own, or

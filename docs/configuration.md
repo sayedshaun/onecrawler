@@ -30,7 +30,7 @@ settings = Settings(
 | Field | Default | Use it for |
 | --- | --- | --- |
 | `link_extraction_strategy` | `"deep"` | Browser link discovery mode: `deep` or `shallow` |
-| `link_extraction_limit` | `50` | Hard cap on collected links |
+| `link_extraction_limit` | `None` | Hard cap on collected pages. `None` means 50, or no cap when `listing_pages` is set |
 | `include_link_patterns` | `None` | Allow-list URL paths such as `["/news/*"]` |
 | `exclude_link_patterns` | `None` | Deny-list URL paths such as `["/admin/*"]` |
 | `scraping_strategy` | `"heuristic"` | `heuristic`, `genai`, or `markdownify` extraction |
