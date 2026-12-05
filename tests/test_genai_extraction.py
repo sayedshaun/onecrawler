@@ -6,8 +6,10 @@ import json
 import logging
 import types
 
+import deepharness.http
 import httpx
 import pytest
+from deepharness import OpenAI
 from pydantic import BaseModel
 
 from onecrawler.crawler.crawl import CrawlerRuntime
@@ -16,7 +18,6 @@ from onecrawler.crawler.scraper.genai.executor import (
     LLMConfigurationError,
     LLMStrategy,
 )
-from onecrawler.crawler.scraper.genai.llms import GeminiLLM, OllamaLLM, OpenAILLM
 from onecrawler.crawler.scraper.genai.prompt import SYSTEM_PROMPT
 
 
@@ -47,64 +48,11 @@ def _strategy(transport: httpx.MockTransport) -> LLMStrategy:
         base_url="http://llm.test/v1",
         output_schema=Page,
     )
-    strategy.llm.model.client = httpx.AsyncClient(
-        base_url="http://llm.test/v1", transport=transport
+    strategy.llm.model = OpenAI(
+        "m",
+        client=httpx.AsyncClient(base_url="http://llm.test/v1", transport=transport),
     )
     return strategy
-
-
-class TestProvidersSendTheSystemPrompt:
-    async def test_openai_sends_a_system_message_first(self):
-        sent, transport = _capture(OPENAI_REPLY)
-        llm = OpenAILLM(base_url="http://llm.test/v1")
-        llm.client = httpx.AsyncClient(
-            base_url="http://llm.test/v1", transport=transport
-        )
-
-        await llm.generate("the page", Page, system="the rules")
-
-        system, user = sent[0]["messages"]
-        assert system["role"] == "system"
-        assert system["content"].startswith("the rules\n\nReply with one JSON object")
-        assert '"title"' in system["content"]
-        assert user == {"role": "user", "content": "the page"}
-
-    @pytest.mark.parametrize(
-        "content",
-        [
-            '```json\n{"title": "Hello"}\n```',
-            'Here is the plan:\n{"title": "Hello"}\nDone.',
-        ],
-    )
-    async def test_openai_reads_json_a_server_wrapped_in_text(self, content):
-        # Some OpenAI-compatible servers ignore response_format.
-        _, transport = _capture({"choices": [{"message": {"content": content}}]})
-        llm = OpenAILLM(base_url="http://llm.test/v1")
-        llm.client = httpx.AsyncClient(
-            base_url="http://llm.test/v1", transport=transport
-        )
-
-        assert await llm.generate("the page", Page) == Page(title="Hello")
-
-    async def test_ollama_sends_the_system_field(self):
-        sent, transport = _capture({"response": '{"title": "Hello"}'})
-        llm = OllamaLLM(model="m")
-        llm.client = httpx.AsyncClient(transport=transport)
-
-        await llm.generate("the page", Page, system="the rules")
-
-        assert sent[0]["system"] == "the rules"
-        assert sent[0]["prompt"] == "the page"
-
-    async def test_gemini_sends_a_system_instruction(self):
-        reply = {"candidates": [{"content": {"parts": [{"text": '{"title": "H"}'}]}}]}
-        sent, transport = _capture(reply)
-        llm = GeminiLLM(api_key="k", model="m")
-        llm.client = httpx.AsyncClient(transport=transport)
-
-        await llm.generate("the page", Page, system="the rules")
-
-        assert sent[0]["systemInstruction"] == {"parts": [{"text": "the rules"}]}
 
 
 class TestPrompt:
@@ -138,6 +86,11 @@ class TestPrompt:
         assert strategy._html_to_markdown(html) == "shown"
 
 
+@pytest.fixture
+def no_retry_delay(monkeypatch):
+    monkeypatch.setattr(deepharness.http, "_BASE_DELAY_SECONDS", 0)
+
+
 class TestProviderErrors:
     @pytest.mark.parametrize("status", [401, 403, 404])
     async def test_a_configuration_error_stops_extraction(self, status):
@@ -148,15 +101,28 @@ class TestProviderErrors:
         with pytest.raises(LLMConfigurationError, match=str(status)):
             await strategy.extract("https://example.com", html="<p>x</p>")
 
-    async def test_a_server_error_skips_the_page_with_one_log_line(self, caplog):
+    async def test_a_server_error_skips_the_page_with_one_log_line(
+        self, caplog, no_retry_delay
+    ):
         strategy = _strategy(_capture({"error": "busy"}, status=500)[1])
 
         with caplog.at_level(logging.WARNING):
             result = await strategy.extract("https://example.com", html="<p>x</p>")
 
+        ours = [r for r in caplog.records if r.name.startswith("onecrawler")]
         assert result is None
-        assert len(caplog.records) == 1
-        assert caplog.records[0].exc_info is None
+        assert len(ours) == 1
+        assert ours[0].exc_info is None
+
+    async def test_a_rate_limit_is_waited_out(self, no_retry_delay):
+        """A busy hosted API answers 429 now and then; the call is tried again."""
+        replies = [httpx.Response(429), httpx.Response(200, json=OPENAI_REPLY)]
+        transport = httpx.MockTransport(lambda request: replies.pop(0))
+        strategy = _strategy(transport)
+
+        result = await strategy.extract("https://example.com", html="<p>x</p>")
+
+        assert result == Page(title="Hello")
 
 
 def _scraper(strategy, timeout: float) -> Scraper:

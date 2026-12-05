@@ -21,6 +21,10 @@ class LLMProvider(str, Enum):
 class LLMSettings:
     """Configuration for Generative AI providers and models.
 
+    Calls go through deepharness, which retries a 429 or 5xx response with
+    backoff. Ollama is reached through its OpenAI-compatible endpoint, which
+    ignores ``num_ctx``: set a larger context on the Ollama model or server.
+
     Attributes:
         provider (Literal["google", "openai", "ollama"]): The AI service provider.
             Use "openai" with a custom ``base_url`` to target any
@@ -33,14 +37,14 @@ class LLMSettings:
         output_schema (Optional[Type[BaseModel]]): Pydantic model for structured output.
         base_url (Optional[str]): Base URL for Ollama, an OpenAI-compatible
             server, or any custom endpoint.
-        provider_kwargs (Optional[dict[str, Any]]): Provider-specific keyword arguments.
-        timeout (Optional[float]): Per-request timeout in seconds for the
-            provider's API call. ``None`` uses the provider client's own default.
-        think (bool): Ollama only. Whether to let a thinking model (qwen3,
-            deepseek-r1, ...) emit its reasoning trace. Defaults to ``False``
-            because thinking breaks structured output on Ollama (it returns an
-            empty response) and makes free-form calls very slow. Ignored by the
-            OpenAI and Gemini providers.
+        provider_kwargs (Optional[dict[str, Any]]): ``temperature`` and
+            ``reasoning_effort`` (``"low"``, ``"medium"`` or ``"high"``). Other keys
+            are not sent, and a warning names them.
+        timeout (Optional[float]): Seconds for one model call, retries on 429 and
+            5xx errors included. ``None`` sets no limit.
+        think (bool): Whether to ask a reasoning model to think first: a
+            ``reasoning_effort`` of ``"medium"`` unless ``provider_kwargs`` sets
+            one. The reasoning stays apart from the reply.
     """
 
     provider: Literal["google", "openai", "ollama"]

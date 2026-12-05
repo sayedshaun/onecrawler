@@ -236,8 +236,9 @@ genai=LLMSettings(
 | `api_key` | `str` | Conditional | `None` | API key for OpenAI/Google, optional for Ollama |
 | `output_schema` | `BaseModel` | Conditional | `None` | Pydantic model for structured output |
 | `base_url` | `str` | Optional | `None` | Custom endpoint URL (required for Ollama) |
-| `timeout` | `float` | No | `None` | Per-provider request timeout override (seconds); uses the provider default when unset |
-| `provider_kwargs` | `dict[str, Any]` | No | `None` | Provider-specific keyword arguments |
+| `timeout` | `float` | No | `None` | Seconds for one model call, retries included; none when unset |
+| `provider_kwargs` | `dict[str, Any]` | No | `None` | `temperature` and `reasoning_effort` (`"low"`, `"medium"` or `"high"`); other keys are not sent |
+| `think` | `bool` | No | `False` | Ask a reasoning model to think first: `reasoning_effort="medium"` unless `provider_kwargs` sets one |
 
 ### Usage Tips
 
@@ -245,7 +246,8 @@ genai=LLMSettings(
 - **Model timeout**: Model responses can take 10-30+ seconds. They are bounded by `LLMSettings.timeout`, not by `request_timeout`, which covers loading the page.
 - **Deterministic output**: Pass `provider_kwargs={"temperature": 0}` for the same answer on every run (not for OpenAI reasoning models, which reject it).
 - **Structured schemas**: Define clear Pydantic models for reliable extraction.
-- **Error handling**: GenAI calls may fail due to rate limits or model errors.
+- **Rate limits**: A call answered with 429 or a 5xx error is tried again up to 3 times, waiting longer each time and honouring the server's `Retry-After`. Calls go through [deepharness](https://github.com/sayedshaun/deepharness).
+- **Ollama context**: Ollama is reached through its OpenAI-compatible endpoint, which ignores `num_ctx`; set a larger context on the Ollama model or server, or long pages are cut off.
 
 Use GenAI when you need typed fields, normalization, summaries, or extraction that
 requires interpretation. Avoid it for simple bulk text extraction where heuristic
