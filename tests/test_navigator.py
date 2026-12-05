@@ -577,6 +577,20 @@ class TestPageRange:
 
         assert [url for url, _ in navigator.seen] == [_page(n) for n in (1, 10, 11, 12)]
 
+    async def test_says_so_when_the_list_has_no_way_to_the_pages_asked_for(
+        self, caplog
+    ):
+        visit = Visit(
+            "listing", [f"{SITE}/politics/1"], batches=[[f"{SITE}/politics/1"]]
+        )
+        runtime = _runtime(FakeNavigator(visit), listing_pages=(2, 3))
+
+        await runtime._navigate(LIST, page=None)
+
+        assert runtime.scheduler.added == []
+        assert "no next page" in caplog.text
+        assert "pages 2 to 3 cannot all be reached" in caplog.text
+
     async def test_walks_to_the_first_page_when_urls_have_no_number(self):
         def listing_with_tokens(url):
             n = {LIST: 1, f"{LIST}?after=b": 2, f"{LIST}?after=c": 3}[url]

@@ -431,7 +431,18 @@ class CrawlerRuntime:
                 await self._schedule_with_role(items, "item", priority=True)
 
         following = number + len(batches)
-        if following > last or not visit.next_page:
+        if following > last:
+            return
+        if not visit.next_page:
+            # The list ends here, or goes on in a way the plan does not know.
+            logger.warning(
+                'The list at %s shows no next page or "load more" after page %d, so '
+                "pages %d to %d cannot all be reached",
+                url,
+                following - 1,
+                max(first, following),
+                last,
+            )
             return
         targets = visit.next_page
         if following < first and len(batches) == 1:
