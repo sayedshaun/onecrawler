@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, List, Optional
 
 import html_to_markdown as htm
 
+from ..links import WITHOUT_LINKS
 from .calls import LLMConfigurationError, ask
 from .model import ModelManager
 from .prompt import HIDDEN_SELECTORS, PAGE_PROMPT, SYSTEM_PROMPT
@@ -14,17 +15,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 __all__ = ["LLMConfigurationError", "LLMStrategy"]
-
-# Most of a page, as Markdown, is links: menus, related stories and footers, each
-# with its full URL. A link's text is kept and its URL dropped, and the converter
-# removes navigation and page chrome; an article's text stays.
-_WITHOUT_LINKS = {
-    "strip_tags": ["a"],
-    "skip_images": True,
-    "preprocessing": htm.PreprocessingOptions(
-        enabled=True, preset="aggressive", remove_navigation=True
-    ),
-}
 
 
 class LLMStrategy:
@@ -77,7 +67,7 @@ class LLMStrategy:
             heading_style="atx",
             bullets="-",
             exclude_selectors=HIDDEN_SELECTORS + list(exclude_selectors or []),
-            **(_WITHOUT_LINKS if strip_links else {}),
+            **(WITHOUT_LINKS if strip_links else {}),
         )
 
     async def initialize(self) -> None:

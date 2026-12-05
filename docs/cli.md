@@ -68,6 +68,7 @@ onecrawler scrape $(cat urls.txt) -x markdownify -o pages.json
 | `-x`, `--extractor heuristic\|markdownify` | crawl, scrape | `scraping_strategy` | `heuristic` |
 | `-f`, `--format json\|markdown\|xml\|xmltei` | crawl, scrape | `scraping_output_format` | `json` |
 | `--exclude-selector CSS` | crawl, scrape | `exclude_selectors` | none |
+| `--strip-links` | crawl, scrape | `strip_links` | off |
 | `-t`, `--timeout SECONDS` | crawl, links, scrape | `browser_settings.timeout` | 30 |
 | `--show-browser` | crawl, links, scrape | `browser_settings.headless = False` | off |
 | `--html` | crawl, scrape | `keep_html` | off |

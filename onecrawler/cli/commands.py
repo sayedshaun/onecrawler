@@ -182,6 +182,15 @@ ExcludeSelector = Annotated[
         rich_help_panel=_EXTRACT,
     ),
 ]
+StripLinks = Annotated[
+    bool,
+    typer.Option(
+        "--strip-links",
+        help="Leave link URLs (keeping their text) and images out of the content; "
+        "markdownify also drops menus and other page chrome.",
+        rich_help_panel=_EXTRACT,
+    ),
+]
 Output = Annotated[
     Optional[Path],
     typer.Option(
@@ -442,6 +451,7 @@ def crawl(
     extractor: ExtractWith = Extractor.heuristic,
     output_format: OutputFormat = Format.json,
     exclude_selector: ExcludeSelector = None,
+    strip_links: StripLinks = False,
     output: Output = None,
     keep_html: KeepHtml = False,
     json_output: JsonOutput = False,
@@ -469,6 +479,7 @@ def crawl(
         scraping_strategy=extractor.value,
         scraping_output_format=output_format.value,
         exclude_selectors=exclude_selector,
+        strip_links=strip_links,
         keep_html=keep_html,
         navigator=_navigator(ai_model, ai_base_url, ai_api_key),
         max_load_more=load_more,
@@ -611,6 +622,7 @@ def scrape(
     extractor: ExtractWith = Extractor.heuristic,
     output_format: OutputFormat = Format.json,
     exclude_selector: ExcludeSelector = None,
+    strip_links: StripLinks = False,
     output: Output = None,
     keep_html: KeepHtml = False,
     json_output: JsonOutput = False,
@@ -632,6 +644,7 @@ def scrape(
         scraping_strategy=extractor.value,
         scraping_output_format=output_format.value,
         exclude_selectors=exclude_selector,
+        strip_links=strip_links,
         keep_html=keep_html,
     )
     sink = _destination(output, json_output)

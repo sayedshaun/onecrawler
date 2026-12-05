@@ -39,7 +39,7 @@ class HeuristicStrategy:
             html,
             output_format=self.settings.scraping_output_format,
             include_tables=True,
-            include_links=True,
+            include_links=getattr(self.settings, "strip_links", False) is not True,
             include_comments=True,
             with_metadata=True,
             # JSON has no formatting to keep; asking anyway logs a warning a page.
