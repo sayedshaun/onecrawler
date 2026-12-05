@@ -137,7 +137,8 @@ settings = Settings(
 
 Passing `human_behavior_settings` adds delay, scroll, and mouse-move simulation
 during deep browser link extraction. Leaving it as `None` (the default) disables
-simulation.
+simulation. With `navigator` and `listing_pages`, listing pages are not scrolled:
+scrolling an infinite list would load its later pages into the first.
 
 ```python
 from onecrawler import Settings, HumanBehaviorSettings

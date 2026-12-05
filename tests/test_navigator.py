@@ -676,3 +676,31 @@ class TestPageLoads:
 
         assert await self._runtime(max_retries=2)._load(LIST, page) is False
         assert page.timeouts == [30000, 60000]
+
+
+class TestHumanBehaviourWithAPageRange:
+    def _runtime(self, visit):
+        runtime = _runtime(FakeNavigator(visit), listing_pages=(1, 1))
+        runtime.enable_human_behaviors = True
+        runtime.scrolled = []
+
+        async def scroll(page):
+            runtime.scrolled.append(page)
+
+        runtime._simulate_human_behavior_before_parse = scroll
+        return runtime
+
+    async def test_a_listing_is_not_scrolled_so_page_one_stays_one_page(self):
+        runtime = self._runtime(Visit("listing", [f"{SITE}/politics/1"]))
+
+        await runtime._navigate(LIST, page="listing")
+
+        assert runtime.scrolled == []
+
+    async def test_an_item_is_still_scrolled(self):
+        runtime = self._runtime(None)
+        runtime._roles[f"{SITE}/politics/1"] = "item"
+
+        await runtime._navigate(f"{SITE}/politics/1", page="item")
+
+        assert runtime.scrolled == ["item"]

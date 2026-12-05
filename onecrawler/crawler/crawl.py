@@ -361,10 +361,12 @@ class CrawlerRuntime:
 
     async def _navigate(self, url: str, page):
         """Keeps an item page; follows a listing page by the model's plan for it."""
-        if self.enable_human_behaviors:
+        role = self._roles.get(url)
+        # Scrolling an infinite list loads its next pages into this one, and a page
+        # range counts this page as a single page.
+        if self.enable_human_behaviors and (role == "item" or not self.listing_pages):
             await self._simulate_human_behavior_before_parse(page)
 
-        role = self._roles.get(url)
         if role == "item":
             await self._extract_and_store(url, page)
             return
