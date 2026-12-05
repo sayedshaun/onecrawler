@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, List, Optional
 
 import html_to_markdown as htm
 
+from ....browser import close_quietly
 from ..links import WITHOUT_LINKS
 from .calls import LLMConfigurationError, ask
 from .model import ModelManager
@@ -149,8 +150,7 @@ class LLMStrategy:
 
         finally:
             if page is not None:
-                with contextlib.suppress(Exception):
-                    await page.close()
+                await close_quietly(page)
 
     def _html_to_markdown(self, html: Optional[str]) -> Optional[str]:
         if not html:

@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel
 
-from ..browser import GoogleChrome
+from ..browser import GoogleChrome, close_quietly
 from ..settings.browser import BrowserSettings
 from ..settings.crawler import NO_LIMIT, ScrapingStrategy
 from ..settings.simulation import HumanBehaviorSettings
@@ -314,8 +314,7 @@ class CrawlerRuntime:
             if loaded is not page:
                 # A page opened for a retry; the pool's own page is released by the
                 # worker.
-                with contextlib.suppress(Exception):
-                    await loaded.close()
+                await close_quietly(loaded)
 
     async def _use_page(self, url: str, page):
         if page.url and page.url != url:
@@ -391,8 +390,7 @@ class CrawlerRuntime:
 
     @staticmethod
     async def _close_retry_page(page) -> None:
-        with contextlib.suppress(Exception):
-            await page.close()
+        await close_quietly(page)
 
     async def _follow_every_link(self, url: str, page):
         if self.enable_human_behaviors:

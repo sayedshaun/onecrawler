@@ -144,6 +144,27 @@ class TestDeepCrawler:
         assert pool._closed
         assert all(page.closed for page in browser.created)
 
+    async def test_browser_pool_release_does_not_wait_forever_on_a_page_close(
+        self, monkeypatch
+    ):
+        """A page whose connections were cut off mid-load can hang in close(); the slot
+        must still be refilled, or every worker ends up stuck there."""
+
+        class HangingPage(FakePage):
+            async def close(self):
+                await asyncio.Event().wait()
+
+        class Browser:
+            async def new_page(self):
+                return FakePage()
+
+        monkeypatch.setattr(sys.modules["onecrawler.browser"], "CLOSE_TIMEOUT", 0.01)
+        pool = deep_module.BrowserPool(Browser(), 1)
+
+        await asyncio.wait_for(pool.release(HangingPage()), 1)
+
+        assert pool.pages.qsize() == 1
+
     @pytest.mark.skipif(
         sys.version_info < (3, 11), reason="Task.cancelling() arrived in Python 3.11"
     )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import suppress
 from typing import TYPE_CHECKING, Optional
 
@@ -11,6 +12,30 @@ from .settings.browser import BrowserSettings
 if TYPE_CHECKING:
     from .proxy.pool import ProxyPool
     from .settings.proxy import ProxySettings
+
+logger = logging.getLogger(__name__)
+
+# Seconds to wait for a page or context to close before leaving it behind.
+CLOSE_TIMEOUT = 10.0
+
+
+async def close_quietly(target) -> None:
+    """Closes a page or browser context, giving up after ``CLOSE_TIMEOUT`` seconds.
+
+    Playwright's close() can wait forever on a page whose connections were cut off while
+    it loaded. A worker stuck there never takes another URL, and once every worker is
+    stuck the crawl hangs for good, even after the network comes back.
+    """
+    try:
+        await asyncio.wait_for(target.close(), CLOSE_TIMEOUT)
+    except asyncio.TimeoutError:
+        logger.warning(
+            "A %s did not close within %.0f s; leaving it behind",
+            type(target).__name__,
+            CLOSE_TIMEOUT,
+        )
+    except Exception as exc:
+        logger.debug("Closing a %s failed: %s", type(target).__name__, exc)
 
 
 class GoogleChrome:
@@ -141,8 +166,7 @@ class GoogleChrome:
             try:
                 page = await dedicated_context.new_page()
             except Exception:
-                with suppress(Exception):
-                    await dedicated_context.close()
+                await close_quietly(dedicated_context)
                 raise
             page.onecrawler_proxy = proxy
         else:
@@ -153,10 +177,11 @@ class GoogleChrome:
 
             async def _close_with_context(*args, **kwargs):
                 try:
-                    await original_close(*args, **kwargs)
+                    await asyncio.wait_for(
+                        original_close(*args, **kwargs), CLOSE_TIMEOUT
+                    )
                 finally:
-                    with suppress(Exception):
-                        await dedicated_context.close()
+                    await close_quietly(dedicated_context)
 
             page.close = _close_with_context
 
@@ -225,8 +250,7 @@ class GoogleChrome:
         Called with the lifecycle lock held.
         """
         if self.context:
-            with suppress(Exception):
-                await self.context.close()
+            await close_quietly(self.context)
             self.context = None
 
         if self.browser:

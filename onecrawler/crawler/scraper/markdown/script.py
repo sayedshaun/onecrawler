@@ -1,9 +1,9 @@
-import contextlib
 import logging
 from typing import Any, Optional
 
 import html_to_markdown as htm
 
+from ....browser import close_quietly
 from ..links import WITHOUT_LINKS
 
 from ...navigation import goto
@@ -74,8 +74,7 @@ class MarkdownifyStrategy:
             )
             return await page.content()
         finally:
-            with contextlib.suppress(Exception):
-                await page.close()
+            await close_quietly(page)
 
     async def close(self) -> None:
         pass

@@ -1,10 +1,10 @@
 import asyncio
-import contextlib
 import json
 from typing import Any, Optional
 
 import trafilatura
 
+from ....browser import close_quietly
 from ....settings.crawler import OutputFormat
 from ...navigation import goto
 
@@ -73,8 +73,7 @@ class HeuristicStrategy:
                 )
                 return await page.content()
             finally:
-                with contextlib.suppress(Exception):
-                    await page.close()
+                await close_quietly(page)
         return await asyncio.to_thread(trafilatura.fetch_url, url)
 
     async def close(self) -> None:
