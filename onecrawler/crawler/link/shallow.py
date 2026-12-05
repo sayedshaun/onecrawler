@@ -2,6 +2,7 @@ import logging
 from typing import List, Optional
 from urllib.parse import urlparse
 
+from ...browser import close_quietly
 from .helper import wildcard_link_match
 
 logger = logging.getLogger(__name__)
@@ -106,6 +107,6 @@ async def extract_url_from_current_page(
         logger.info(f"Extracted {len(links)} internal links")
 
     finally:
-        await page.close()
+        await close_quietly(page)
 
     return list(links)

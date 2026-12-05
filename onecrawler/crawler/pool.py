@@ -1,9 +1,10 @@
 import asyncio
 import logging
-from contextlib import suppress
 from typing import Optional, Set
 
 from playwright.async_api import Page
+
+from ..browser import close_quietly
 
 logger = logging.getLogger(__name__)
 
@@ -90,8 +91,7 @@ class BrowserPool:
         )
 
     async def release(self, page: Page) -> None:
-        with suppress(Exception):
-            await page.close()
+        await close_quietly(page)
 
         if self._closed or _being_cancelled():
             return
@@ -111,8 +111,7 @@ class BrowserPool:
             return
 
         if self._closed:
-            with suppress(Exception):
-                await fresh_page.close()
+            await close_quietly(fresh_page)
             return
 
         await self.pages.put(fresh_page)
@@ -154,8 +153,7 @@ class BrowserPool:
                 continue
 
             if self._closed:
-                with suppress(Exception):
-                    await fresh_page.close()
+                await close_quietly(fresh_page)
                 return
 
             await self.pages.put(fresh_page)
@@ -172,5 +170,4 @@ class BrowserPool:
 
         while not self.pages.empty():
             page = await self.pages.get()
-            with suppress(Exception):
-                await page.close()
+            await close_quietly(page)

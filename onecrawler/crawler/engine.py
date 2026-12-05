@@ -1,9 +1,8 @@
 import asyncio
-import contextlib
 from typing import Any, AsyncGenerator, List, Optional, Union
 from urllib.parse import urlparse
 
-from ..browser import GoogleChrome
+from ..browser import GoogleChrome, close_quietly
 from ..settings.crawler import LinkExtractionStrategy, ScrapingStrategy, Settings
 from ..utils.progress import make_progress_bar
 from .base import BaseEngine
@@ -209,8 +208,7 @@ class Scraper(BaseEngine):
             self.browser.report(page, loaded=True)
             return await page.content()
         finally:
-            with contextlib.suppress(Exception):
-                await page.close()
+            await close_quietly(page)
 
     async def stream(self, link: Union[str, List[str]]) -> AsyncGenerator[Any, None]:
         """Streams extracted results as they complete, in completion order.
