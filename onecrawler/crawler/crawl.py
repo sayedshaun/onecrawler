@@ -4,6 +4,8 @@ import logging
 from typing import Any, AsyncGenerator, Callable, List, Optional, Tuple
 from urllib.parse import urlparse
 
+from pydantic import BaseModel
+
 from ..browser import GoogleChrome
 from ..settings.browser import BrowserSettings
 from ..settings.crawler import ScrapingStrategy
@@ -19,7 +21,7 @@ from .link.helper import (
 from .navigation import goto
 from .pool import BrowserPool, BrowserPoolExhausted
 from .scheduler import BFScheduler
-from .scraper.genai.executor import LLMStrategy
+from .scraper.genai.executor import LLMConfigurationError, LLMStrategy
 from .scraper.heuristic.script import HeuristicStrategy
 from .scraper.markdown.script import MarkdownifyStrategy
 from .spider import LinkSpider, redirected_origin
@@ -198,6 +200,8 @@ class CrawlerRuntime:
         try:
             html = await page.content()
             content = await self.strategy.extract(url, html=html)
+        except LLMConfigurationError:
+            raise
         except Exception as e:
             logger.warning("Error extracting content for %s: %s", url, e)
             return
@@ -208,6 +212,10 @@ class CrawlerRuntime:
 
         if isinstance(content, dict):
             content["url"] = url
+        elif isinstance(content, BaseModel):
+            # The same shape Scraper gives a GenAI result, so code reading one reads
+            # the other.
+            content = {"url": url, "result": content}
         else:
             content = {"text": content, "url": url}
 
@@ -324,6 +332,10 @@ class CrawlerRuntime:
                 await self._process_url(url, page)
             except asyncio.CancelledError:
                 raise
+            except LLMConfigurationError as e:
+                logger.error("Stopping the crawl: %s", e)
+                self._fatal_error = e
+                self.stop_event.set()
             except Exception as e:
                 logger.warning(
                     "Worker error processing %s: [%s] %s", url, type(e).__name__, e

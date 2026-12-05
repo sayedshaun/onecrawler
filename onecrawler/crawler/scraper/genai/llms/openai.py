@@ -92,15 +92,19 @@ class OpenAILLM(BaseLLM):
             headers=headers,
         )
 
-    async def generate(self, prompt: str, schema: Optional[Type[T]] = None) -> T | str:
+    async def generate(
+        self,
+        prompt: str,
+        schema: Optional[Type[T]] = None,
+        system: Optional[str] = None,
+    ) -> T | str:
+        messages = [{"role": "user", "content": prompt}]
+        if system:
+            messages.insert(0, {"role": "system", "content": system})
+
         payload: dict[str, Any] = {
             "model": self.model,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": prompt,
-                }
-            ],
+            "messages": messages,
             **self.model_kwargs,
         }
 

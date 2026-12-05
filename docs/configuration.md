@@ -185,7 +185,6 @@ settings = Settings(
         output_schema=Product,  # Pydantic model for structured output
     ),
     concurrency=2,  # Lower concurrency recommended for GenAI
-    request_timeout=30,  # Increase timeout for model responses
 )
 ```
 
@@ -237,7 +236,8 @@ genai=LLMSettings(
 ### Usage Tips
 
 - **Lower concurrency**: GenAI calls are slower and more expensive. Use `concurrency=1-3`.
-- **Increase timeout**: Model responses can take 10-30+ seconds. Use `request_timeout=30+`.
+- **Model timeout**: Model responses can take 10-30+ seconds. They are bounded by `LLMSettings.timeout`, not by `request_timeout`, which covers loading the page.
+- **Deterministic output**: Pass `provider_kwargs={"temperature": 0}` for the same answer on every run (not for OpenAI reasoning models, which reject it).
 - **Structured schemas**: Define clear Pydantic models for reliable extraction.
 - **Error handling**: GenAI calls may fail due to rate limits or model errors.
 
@@ -370,7 +370,7 @@ Good starting profiles:
 | Small docs site | `concurrency=5`, `link_extraction_limit=100` |
 | News section sitemap | `concurrency=10`, `link_extraction_limit=500`, path filter |
 | JavaScript-heavy site | `concurrency=3`, browser extraction, longer timeout |
-| GenAI extraction | `concurrency=2`, `request_timeout=30`, schema required |
+| GenAI extraction | `concurrency=2`, schema required |
 
 ## Caveats
 

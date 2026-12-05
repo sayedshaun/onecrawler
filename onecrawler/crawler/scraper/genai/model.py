@@ -127,9 +127,10 @@ class ModelManager:
         self,
         prompt: str,
         schema: Optional[Type[BaseModel]] = None,
+        system: Optional[str] = None,
     ) -> Any:
         resolved_schema = schema or self.schema
-        return await self.model.generate(prompt, resolved_schema)
+        return await self.model.generate(prompt, resolved_schema, system=system)
 
     async def close(self) -> None:
         await self.model.close()
