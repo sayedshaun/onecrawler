@@ -443,8 +443,8 @@ wheels = [
 
 [[package]]
 name = "deepharness"
-version = "0.3.0"
-source = { git = "https://github.com/sayedshaun/deepharness?branch=main#f6678170501fa1fd85b319ff379dbb6bdc07ce64" }
+version = "0.4.0"
+source = { git = "https://github.com/sayedshaun/deepharness?branch=main#865bcba6d3b7d62cd93a7e86c80b9bc9082fcf51" }
 dependencies = [
     { name = "httpx" },
 ]

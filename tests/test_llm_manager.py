@@ -24,8 +24,9 @@ class FakeLLM:
         self.delay = delay
         self.sent = []
 
-    async def agenerate(self, messages, *, tools=None):
+    async def agenerate(self, messages, *, tools=None, output_schema=None):
         self.sent.append(messages)
+        self.output_schema = output_schema
         await asyncio.sleep(self.delay)
         return CompletionResponse(content=self.reply)
 
@@ -90,6 +91,11 @@ class TestOptions:
         assert manager.model._temperature == 0
         assert manager.model._reasoning_effort == "high"
 
+    def test_timeout_reaches_the_provider(self):
+        manager = ModelManager(None, "openai", "m", base_url="http://x/v1", timeout=7)
+
+        assert manager.model._http._config["timeout"] == 7
+
     def test_think_asks_for_reasoning(self):
         manager = ModelManager(None, "openai", "m", base_url="http://x/v1", think=True)
 
@@ -142,6 +148,17 @@ class TestGenerate:
         await _manager(llm).generate("p")
 
         assert '"Output"' not in llm.sent[0][0]["content"]
+        assert "title" not in llm.output_schema
+        assert llm.output_schema["properties"] == {
+            "title": {"title": "Title", "type": "string"}
+        }
+
+    async def test_without_a_schema_no_output_schema_is_sent(self):
+        llm = FakeLLM("plain words")
+
+        await _manager(llm, schema=None).generate("p")
+
+        assert llm.output_schema is None
 
     async def test_a_reply_that_does_not_fit_the_schema_is_an_error(self):
         with pytest.raises(ValidationError):

@@ -1,10 +1,11 @@
 """The LLM behind GenAI extraction and the navigator, reached through deepharness.
 
-deepharness talks to the provider: its request format, retries on 429 and 5xx with
-backoff, and reasoning. This module adds what a scraper needs on top: the reply's JSON
-format, said in words so that every provider and OpenAI-compatible server follows it, a
-lenient read of a reply that wraps the JSON in a code fence or prose, and validation
-against the caller's Pydantic schema.
+deepharness talks to the provider: its request format, the reply's JSON schema
+(``response_format`` for OpenAI-compatible servers, ``responseJsonSchema`` for Gemini),
+retries on 429 and 5xx with backoff, and reasoning. This module adds what a scraper
+needs on top: the schema said in words as well, for servers that ignore it in the
+request, a lenient read of a reply that wraps the JSON in a code fence or prose, and
+validation against the caller's Pydantic schema.
 """
 
 from __future__ import annotations
@@ -96,6 +97,8 @@ class ModelManager:
     def _build_model(self) -> LLM:
         provider = self.model_provider
         options = self._options()
+        if self.timeout:
+            options["timeout"] = self.timeout
 
         if provider == LLMProvider.OLLAMA:
             # Ollama's OpenAI-compatible endpoint lives under /v1.
@@ -155,15 +158,18 @@ class ModelManager:
                 or fails after deepharness's own retries.
         """
         schema = schema or self.schema
-        if schema is not None:
-            note = _JSON_REPLY.format(schema=json.dumps(_reply_schema(schema)))
+        reply_schema = _reply_schema(schema) if schema is not None else None
+        if reply_schema is not None:
+            note = _JSON_REPLY.format(schema=json.dumps(reply_schema))
             system = f"{system}\n\n{note}" if system else note
 
         messages = [{"role": "user", "content": prompt}]
         if system:
             messages.insert(0, {"role": "system", "content": system})
 
-        call = self.model.agenerate(messages)
+        call = self.model.agenerate(messages, output_schema=reply_schema)
+        # deepharness's timeout bounds each request; this bounds the call with its
+        # retries, so a model that keeps failing slowly is still given up on.
         response = await (
             asyncio.wait_for(call, self.timeout) if self.timeout else call
         )
