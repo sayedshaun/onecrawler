@@ -131,6 +131,18 @@ class TestGenerate:
     async def test_json_wrapped_in_text_is_read(self, reply):
         assert await _manager(FakeLLM(reply)).generate("p") == Output(title="Hello")
 
+    async def test_a_reply_wrapped_in_one_key_is_read_from_inside_it(self):
+        reply = '{"output": {"title": "Hello"}}'
+
+        assert await _manager(FakeLLM(reply)).generate("p") == Output(title="Hello")
+
+    async def test_the_schema_is_sent_without_the_class_name_as_its_title(self):
+        llm = FakeLLM()
+
+        await _manager(llm).generate("p")
+
+        assert '"Output"' not in llm.sent[0][0]["content"]
+
     async def test_a_reply_that_does_not_fit_the_schema_is_an_error(self):
         with pytest.raises(ValidationError):
             await _manager(FakeLLM('{"name": "x"}')).generate("p")

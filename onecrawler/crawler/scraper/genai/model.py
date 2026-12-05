@@ -18,7 +18,7 @@ from typing import Any, Optional, Type
 
 from deepharness import Gemini, Ollama, OpenAI
 from deepharness.providers import LLM
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from ....settings.genai import LLMProvider
 
@@ -41,6 +41,32 @@ def _json_text(content: str) -> str:
         content = fenced.group(1)
     start, end = content.find("{"), content.rfind("}")
     return content[start : end + 1] if 0 <= start < end else content
+
+
+def _reply_schema(schema: Type[BaseModel]) -> dict:
+    """The JSON schema a reply must follow, without the class name as its title: a model
+    told ``"title": "Article"`` often nests its answer under ``"article"``."""
+    reply = schema.model_json_schema()
+    reply.pop("title", None)
+    return reply
+
+
+def _validate(schema: Type[BaseModel], text: str) -> BaseModel:
+    """``text`` as an instance of ``schema``, read from inside a single key the model
+    wrapped it in, such as ``{"article": {...}}``, when it does not fit as it is."""
+    try:
+        return schema.model_validate_json(text)
+    except ValidationError as error:
+        try:
+            data = json.loads(text)
+        except ValueError:
+            raise error from None
+        if not (isinstance(data, dict) and len(data) == 1):
+            raise
+        (inner,) = data.values()
+        if not isinstance(inner, dict):
+            raise
+        return schema.model_validate(inner)
 
 
 class ModelManager:
@@ -130,7 +156,7 @@ class ModelManager:
         """
         schema = schema or self.schema
         if schema is not None:
-            note = _JSON_REPLY.format(schema=json.dumps(schema.model_json_schema()))
+            note = _JSON_REPLY.format(schema=json.dumps(_reply_schema(schema)))
             system = f"{system}\n\n{note}" if system else note
 
         messages = [{"role": "user", "content": prompt}]
@@ -147,7 +173,7 @@ class ModelManager:
             )
         if schema is None:
             return response.content
-        return schema.model_validate_json(_json_text(response.content))
+        return _validate(schema, _json_text(response.content))
 
     async def close(self) -> None:
         await self.model.aclose()
