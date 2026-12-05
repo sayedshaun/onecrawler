@@ -15,7 +15,9 @@ class Clock:
 
 
 def _pool(count=3, **kwargs):
-    proxies = [ProxySettings(server=f"http://proxy-{n}.test:8080") for n in range(count)]
+    proxies = [
+        ProxySettings(server=f"http://proxy-{n}.test:8080") for n in range(count)
+    ]
     return proxies, ProxyPool(proxies, clock=kwargs.pop("clock", Clock()), **kwargs)
 
 
