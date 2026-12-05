@@ -415,6 +415,7 @@ class TestPipeline:
         pool = AsyncMock()
         pool.acquire = AsyncMock(return_value=FakePage())
         pool.release = AsyncMock()
+        pool.browser.report = MagicMock()
 
         pending = ["https://example.com/news/1"]
 
@@ -485,6 +486,7 @@ class TestPipeline:
         pool = AsyncMock()
         pool.acquire = AsyncMock(return_value=FakePage())
         pool.release = AsyncMock()
+        pool.browser.report = MagicMock()
 
         spider = MagicMock()
         spider.parse = AsyncMock(return_value=[])

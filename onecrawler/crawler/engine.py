@@ -192,16 +192,21 @@ class Scraper(BaseEngine):
         browser_settings = self.settings.browser_settings
         page = await self.browser.new_page()
         try:
-            await asyncio.wait_for(
-                goto(
-                    page,
-                    url,
-                    wait_until=browser_settings.wait_until,
-                    timeout=browser_settings.timeout,
-                    settle_delay=browser_settings.settle_delay,
-                ),
-                timeout=self.timeout,
-            )
+            try:
+                await asyncio.wait_for(
+                    goto(
+                        page,
+                        url,
+                        wait_until=browser_settings.wait_until,
+                        timeout=browser_settings.timeout,
+                        settle_delay=browser_settings.settle_delay,
+                    ),
+                    timeout=self.timeout,
+                )
+            except Exception:
+                self.browser.report(page, loaded=False)
+                raise
+            self.browser.report(page, loaded=True)
             return await page.content()
         finally:
             with contextlib.suppress(Exception):

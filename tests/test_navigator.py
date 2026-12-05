@@ -752,7 +752,10 @@ class FlakyPage:
     """A page whose first ``failures`` loads time out."""
 
     def __init__(self, failures):
-        self.failures, self.timeouts = failures, []
+        self.failures, self.timeouts, self.closed = failures, [], False
+
+    async def close(self):
+        self.closed = True
 
     async def goto(self, url, wait_until=None, timeout=None):
         self.timeouts.append(timeout)
@@ -765,19 +768,54 @@ class TestPageLoads:
         runtime = _runtime(FakeNavigator(None))
         runtime.wait_until, runtime.timeout, runtime.settle_delay = "load", 30000, 0
         runtime.max_retries, runtime.retry_delay = max_retries, 0
+        runtime.pool = None
         return runtime
 
     async def test_a_page_that_times_out_is_tried_again_with_twice_the_time(self):
         page = FlakyPage(failures=1)
 
-        assert await self._runtime(max_retries=2)._load(LIST, page) is True
+        assert await self._runtime(max_retries=2)._load(LIST, page) is page
         assert page.timeouts == [30000, 60000]
 
     async def test_a_page_is_given_up_after_max_retries_loads(self):
         page = FlakyPage(failures=5)
 
-        assert await self._runtime(max_retries=2)._load(LIST, page) is False
+        assert await self._runtime(max_retries=2)._load(LIST, page) is None
         assert page.timeouts == [30000, 60000]
+
+    async def test_with_several_proxies_a_retry_goes_through_the_next_one(self):
+        dead, live = FlakyPage(failures=5), FlakyPage(failures=0)
+        browser = ProxyBrowser([live])
+        runtime = self._runtime(max_retries=2)
+        runtime.pool = types.SimpleNamespace(browser=browser)
+
+        loaded = await runtime._load(LIST, dead)
+
+        assert loaded is live
+        assert browser.reports == [(dead, False), (live, True)]
+
+    async def test_a_retry_page_that_also_fails_is_closed(self):
+        first, second = FlakyPage(failures=5), FlakyPage(failures=5)
+        runtime = self._runtime(max_retries=2)
+        runtime.pool = types.SimpleNamespace(browser=ProxyBrowser([second]))
+
+        assert await runtime._load(LIST, first) is None
+        assert second.closed and not first.closed
+
+
+class ProxyBrowser:
+    """A browser whose pages go through the next of several proxies."""
+
+    rotates_proxies = True
+
+    def __init__(self, pages):
+        self.pages, self.reports = list(pages), []
+
+    async def new_page(self):
+        return self.pages.pop(0)
+
+    def report(self, page, loaded):
+        self.reports.append((page, loaded))
 
 
 class TestHumanBehaviourWithAPageRange:

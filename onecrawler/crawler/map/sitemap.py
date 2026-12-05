@@ -115,8 +115,8 @@ class HTTPClient:
             Optional[bytes]: The response content, or None on failure.
         """
         for attempt in range(1, self.max_retries + 1):
+            proxy = self.proxy_pool.next()
             try:
-                proxy = self.proxy_pool.next()
                 request_kwargs = {
                     "allow_redirects": True,
                     "max_redirects": 10,
@@ -126,6 +126,11 @@ class HTTPClient:
 
                 async with self._semaphore:
                     resp = await self._session.get(url, **request_kwargs)
+
+                if resp.status_code in (403, 429):
+                    self.proxy_pool.failed(proxy)
+                elif resp.status_code < 500:
+                    self.proxy_pool.succeeded(proxy)
 
                 if resp.status_code == 200:
                     data = resp.content
@@ -149,8 +154,10 @@ class HTTPClient:
                     )
 
             except asyncio.TimeoutError:
+                self.proxy_pool.failed(proxy)
                 warnings.warn(f"Timeout for {url} (attempt {attempt})")
             except Exception as e:
+                self.proxy_pool.failed(proxy)
                 warnings.warn(f"Unexpected error for {url}: {e} (attempt {attempt})")
 
             if attempt < self.max_retries:

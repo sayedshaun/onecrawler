@@ -144,6 +144,7 @@ class GoogleChrome:
                 with suppress(Exception):
                     await dedicated_context.close()
                 raise
+            page.onecrawler_proxy = proxy
         else:
             page = await shared_context.new_page()
 
@@ -163,6 +164,22 @@ class GoogleChrome:
         page.set_default_navigation_timeout(self.settings.timeout)
 
         return page
+
+    @property
+    def rotates_proxies(self) -> bool:
+        """Whether each new page goes through the next proxy of a pool."""
+        return self._rotates_proxies()
+
+    def report(self, page, loaded: bool) -> None:
+        """Tells the proxy pool whether ``page``'s proxy loaded a page, so a proxy that
+        keeps failing is left out for a while."""
+        proxy = getattr(page, "onecrawler_proxy", None)
+        if proxy is None or self.proxy_pool is None:
+            return
+        if loaded:
+            self.proxy_pool.succeeded(proxy)
+        else:
+            self.proxy_pool.failed(proxy)
 
     async def close(self):
         """Safely closes the browser context, browser, and Playwright instance.

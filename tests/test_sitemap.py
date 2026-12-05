@@ -1,3 +1,4 @@
+import warnings
 import asyncio
 import importlib.util
 
@@ -203,6 +204,42 @@ class TestSitemapParser:
             "http": "http://user:pass@proxy-2.example:8080",
             "https": "http://user:pass@proxy-2.example:8080",
         }
+
+    async def test_a_proxy_refused_three_times_is_left_out(self):
+        good = self.proxy_settings(server="http://good.example:8080")
+        blocked = self.proxy_settings(server="http://blocked.example:8080")
+
+        class Response:
+            def __init__(self, status):
+                self.status_code, self.content, self.headers = status, b"ok", {}
+
+        class Session:
+            def __init__(self):
+                self.used = []
+
+            async def get(self, url, **kwargs):
+                server = kwargs["proxies"]["http"]
+                self.used.append(server)
+                return Response(403 if "blocked" in server else 200)
+
+        pool = self.sitemap_module.ProxyPool([good, blocked])
+        client = self.sitemap_module.HTTPClient(
+            concurrency=1,
+            timeout=10,
+            user_agent="test",
+            retries=2,
+            retry_delay=0,
+            proxy_pool=pool,
+        )
+        client._session = Session()
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for n in range(6):
+                await client.get(f"https://example.com/{n}")
+
+        later = client._session.used[-3:]
+        assert later == ["http://good.example:8080"] * 3
 
 
 class TestSitemapParserEarlyExit:
