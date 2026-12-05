@@ -176,20 +176,17 @@ def find(tree: etree._Element, xpath: str) -> list:
 
 
 def attempts(xpath: str) -> Iterable[str]:
-    """``xpath``, then forms of it that forgive a small model's usual slips."""
+    """``xpath``, with each class read as a whole class name, then as written.
+
+    A path that still matches nothing goes back to the model to fix; it is not guessed
+    at here.
+    """
     xpath = xpath.strip()
     # Whole class names first: contains(@class, 'age') would also match "pagetop".
     for path in dict.fromkeys([_class_as_token(xpath), xpath]):
         yield path
         if not path.startswith(("/", ".", "(")):
             yield "//" + path
-        # Wrong ancestors: the path from its last step that names a class, which is
-        # specific enough on its own ("//h3[contains(@class, 'title')]/a" from a
-        # made-up wrapper above it).
-        steps = [s for s in re.split(r"/(?![^\[]*\])", path) if s and s != "."]
-        named = [i for i, step in enumerate(steps) if "@class" in step]
-        if named and named[-1] > 0:
-            yield "//" + "/".join(steps[named[-1] :])
 
 
 # Plain raw strings: docformatter mistakes adjacent triple-quoted ones for a docstring.
@@ -229,6 +226,51 @@ def _innermost(found: list) -> list:
         if not isinstance(f, etree._Element)
         or not any(d in elements for d in f.iterdescendants())
     ]
+
+
+def text_of(match, limit: int = 80) -> str:
+    """The text a match shows, on one line and shortened."""
+    if not isinstance(match, etree._Element):
+        return ""
+    text = " ".join(" ".join(match.itertext()).split())
+    return text[:limit] + "…" if len(text) > limit else text
+
+
+_HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+_REGIONS = {"header", "nav", "main", "aside", "footer"}
+
+
+def place_of(match, limit: int = 60) -> str:
+    """Where a match sits on its page: its region, such as nav or aside, and the heading
+    over the block it is in, as "aside > Most popular"."""
+    if not isinstance(match, etree._Element):
+        return ""
+    region = next((a.tag for a in match.iterancestors() if a.tag in _REGIONS), "")
+    return " > ".join(part for part in (region, _heading_over(match, limit)) if part)
+
+
+def _heading_over(match, limit: int) -> str:
+    # The nearest heading before the match or one of its blocks, at the same level:
+    # a list's title sits beside the list, alone or in a wrapper of its own. The title
+    # of an item before this one comes with that item's link, so it is not taken for
+    # the list's.
+    for node in (match, *match.iterancestors()):
+        for sibling in node.itersiblings(preceding=True):
+            heading = _heading_in(sibling)
+            if heading is not None:
+                return text_of(heading, limit)
+    return ""
+
+
+def _heading_in(element):
+    # An empty heading is a layout slot, not a title.
+    if not isinstance(element.tag, str):
+        return None
+    if element.tag in _HEADINGS:
+        return element if text_of(element) else None
+    if any(a.get("href") for a in element.iter("a")):
+        return None
+    return next((h for h in element.iter(*_HEADINGS) if text_of(h)), None)
 
 
 def link_urls(found: list, base: str) -> List[str]:

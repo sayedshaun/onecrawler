@@ -1,11 +1,11 @@
 """The model's plan for crawling one kind of page, and what it finds on a page."""
 
 from dataclasses import dataclass, field
-from typing import Callable, List, Literal
+from typing import Callable, List, Literal, Tuple
 
 from pydantic import BaseModel
 
-from .dom import find, link_urls, parse
+from .dom import find, link_urls, parse, place_of, text_of
 
 _REL_NEXT = "//link[@rel='next'] | //a[@rel='next']"
 
@@ -24,6 +24,13 @@ class NavigationPlan(BaseModel):
     next_page: str
     load_more: str
     listing_links: str
+
+
+class ItemReview(BaseModel):
+    """The model's look at the links its plan's item_links found."""
+
+    not_items: List[int]
+    item_links: str
 
 
 @dataclass
@@ -58,6 +65,19 @@ def read_links(
         listings=[u for u in links(plan.listing_links) if u not in item_set],
         has_load_more=bool(find(tree, plan.load_more)),
     )
+
+
+def item_links_with_text(
+    plan: NavigationPlan, html: str, url: str, same_site: Callable[[str], bool]
+) -> List[Tuple[str, str, str]]:
+    """Each item link ``plan`` finds on ``html``, once each, with the text it shows and
+    where it sits on the page (see ``place_of``)."""
+    seen: dict[str, Tuple[str, str, str]] = {}
+    for match in find(parse(html), plan.item_links):
+        for link in link_urls([match], url):
+            if same_site(link) and link != url:
+                seen.setdefault(link, (link, text_of(match), place_of(match)))
+    return list(seen.values())
 
 
 def problems(plan: NavigationPlan, found: PageLinks) -> List[str]:

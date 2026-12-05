@@ -15,9 +15,15 @@ from onecrawler.crawler.navigator import (
     page_url,
     url_shape,
 )
-from onecrawler.crawler.navigator.dom import find, link_urls, parse, skeleton
+from onecrawler.crawler.navigator.dom import (
+    find,
+    link_urls,
+    parse,
+    place_of,
+    skeleton,
+)
 from onecrawler.crawler.navigator.load_more import load_more
-from onecrawler.crawler.navigator.plan import problems, read_links
+from onecrawler.crawler.navigator.plan import ItemReview, problems, read_links
 
 SITE = "https://news.test"
 LIST = f"{SITE}/politics"
@@ -107,10 +113,30 @@ class TestReadingThePage:
 
         assert link_urls(found, SITE) == [f"{SITE}/a", f"{SITE}/b"]
 
-    def test_a_made_up_wrapper_above_a_real_class_is_skipped(self):
+    def test_a_link_is_placed_under_its_list_heading_not_an_earlier_item(self):
+        page = parse(
+            "<main><h1>Latest</h1><ul>"
+            '<li><h3><a href="/a">A</a></h3></li><li><h3><a href="/b">B</a></h3></li>'
+            "</ul></main>"
+            '<aside><div class="box"><h2>Most popular</h2>'
+            '<ul><li><h3></h3><a href="/c">C</a></li></ul></div>'
+            '<div><div class="title"><h2>Read next</h2></div>'
+            '<ul><li><a href="/d">D</a></li></ul></div></aside>'
+        )
+
+        places = [place_of(a) for a in page.iter("a")]
+
+        assert places == [
+            "main > Latest",
+            "main > Latest",
+            "aside > Most popular",
+            "aside > Read next",
+        ]
+
+    def test_a_path_that_matches_nothing_is_not_guessed_at(self):
+        """It goes back to the model to fix instead."""
         tree = parse(
             '<div class="post"><h3 class="entry-title"><a href="/a">A</a></h3></div>'
-            '<div class="post"><h3 class="entry-title"><a href="/b">B</a></h3></div>'
         )
 
         found = find(
@@ -118,7 +144,7 @@ class TestReadingThePage:
             "//div[contains(@class, 'made-up')]/h3[contains(@class, 'entry-title')]/a",
         )
 
-        assert link_urls(found, SITE) == [f"{SITE}/a", f"{SITE}/b"]
+        assert found == []
 
     def test_a_class_written_as_the_whole_class_list_still_matches(self):
         tree = parse(listing())
@@ -245,16 +271,32 @@ class TestLoadMore:
         assert page.visited == [LIST]
 
 
+def _with_menu(html: str) -> str:
+    return html.replace("<body>", '<body><nav><a href="/sport">Sport</a></nav>', 1)
+
+
 class FakeLLM:
     async def close(self):
         pass
 
 
-def _navigator(*plans) -> Navigator:
-    navigator = Navigator(FakeLLM(), max_load_more=5)
-    replies = list(plans)
+ALL_ITEMS = ItemReview(not_items=[], item_links="")
 
-    async def ask(prompt):
+
+def _navigator(*plans, reviews=()) -> Navigator:
+    """A navigator whose model answers with ``plans``, and reviews their items with
+    ``reviews``, then finds every item fine.
+
+    ``calls`` counts plans only.
+    """
+    navigator = Navigator(FakeLLM(), max_load_more=5)
+    replies, looks = list(plans), list(reviews)
+    navigator.reviewed = []
+
+    async def ask(prompt, schema=NavigationPlan):
+        if schema is ItemReview:
+            navigator.reviewed.append(prompt)
+            return looks.pop(0) if looks else ALL_ITEMS
         navigator.calls += 1
         return replies.pop(0)
 
@@ -362,6 +404,52 @@ class TestNavigator:
         assert first is None
         assert second.kind == "listing"
         assert navigator.calls == 2
+
+    async def test_the_model_sees_the_item_links_it_found_with_their_text(self):
+        navigator = _navigator(GOOD)
+
+        await navigator.visit(
+            FakePage(listing(), on_click=loads_five_more()), LIST, same_site, 3
+        )
+
+        (prompt,) = navigator.reviewed
+        assert f"1. Story 1 | {SITE}/politics/1 | in: main" in prompt
+
+    async def test_a_corrected_xpath_from_the_review_is_used(self):
+        menu_class = GOOD.model_copy(
+            update={"item_links": "//a", "next_page": "", "load_more": ""}
+        )
+        review = ItemReview(
+            not_items=[1], item_links="//ul[contains(@class, 'stories')]//a"
+        )
+        navigator = _navigator(menu_class, reviews=[review])
+        visit = await navigator.visit(
+            FakePage(_with_menu(listing())), LIST, same_site, 3
+        )
+
+        assert f"{SITE}/sport" not in visit.items
+        assert navigator._plans[("news.test", "/w")].item_links == review.item_links
+
+    async def test_links_the_review_names_are_left_out_on_every_page(self):
+        menu_class = GOOD.model_copy(
+            update={"item_links": "//a[not(@class)]", "next_page": "", "load_more": ""}
+        )
+        navigator = _navigator(
+            menu_class, reviews=[ItemReview(not_items=[1], item_links="")]
+        )
+
+        first = await navigator.visit(
+            FakePage(_with_menu(listing())), LIST, same_site, 3
+        )
+        second = await navigator.visit(
+            FakePage(_with_menu(listing(first=20)), url=f"{SITE}/sports"),
+            f"{SITE}/sports",
+            same_site,
+            3,
+        )
+
+        assert f"{SITE}/sport" not in first.items + second.items
+        assert f"{SITE}/politics/1" in first.items
 
     async def test_a_failed_model_call_is_tried_once_more(self, monkeypatch):
         from onecrawler.crawler.navigator import navigator as navigator_module

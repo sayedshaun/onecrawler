@@ -6,6 +6,9 @@ all. A page of the same shape the plan does not fit, such as an archive beside a
 front, gets a plan of its own. Every plan is checked on the live page before it is used,
 including a real click on its "load more" control, and a part that fails is sent back to
 the model once; a part that still fails is dropped, so the rest of the plan can be used.
+The model then sees the links its item XPath found, with their text, and names any that
+are not items, such as a site menu that shares the items' class; it may give a better
+XPath, or the links it named are left out.
 """
 
 import asyncio
@@ -14,15 +17,26 @@ import logging
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Type
 from urllib.parse import urlparse
+
+from pydantic import BaseModel
 
 from ..scraper.genai.calls import ask
 from ..scraper.genai.model import ModelManager
 from .dom import skeleton
 from .load_more import load_more
-from .plan import MIN_ITEMS, NavigationPlan, PageLinks, problems, read_links, without
-from .prompt import FIX_PROMPT, PAGE_PROMPT, SYSTEM_PROMPT
+from .plan import (
+    MIN_ITEMS,
+    ItemReview,
+    NavigationPlan,
+    PageLinks,
+    item_links_with_text,
+    problems,
+    read_links,
+    without,
+)
+from .prompt import FIX_PROMPT, PAGE_PROMPT, REVIEW_PROMPT, SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +47,9 @@ PAGE_BUDGET = 20_000
 # which it is not asked again.
 MAX_PLANS = 10
 MAX_FAILED = 3
+
+# Item links, at most, the model reviews.
+REVIEW_LINKS = 60
 
 # Tries at one model call, for a server that times out or drops the connection.
 ASK_ATTEMPTS = 2
@@ -65,6 +82,9 @@ class Navigator:
         self.calls = 0
         self._plans: dict[tuple, Optional[NavigationPlan]] = {}
         self._failed: Counter = Counter()
+        # Links the model said its item XPath matches but are not items, by site and
+        # XPath.
+        self._not_items: dict[tuple, set] = {}
         self._locks: dict[tuple, asyncio.Lock] = defaultdict(asyncio.Lock)
         # One model call at a time: there are few, and a local server often has a
         # single slot, where a second call waits out the first and times out.
@@ -89,7 +109,7 @@ class Navigator:
         site = urlparse(url).netloc
         plan = await self._plan(page, url, same_site, (site, url_shape(url)))
         if plan is not None and plan.page_kind == "listing":
-            found = read_links(plan, await page.content(), url, same_site)
+            found = self._read(plan, await page.content(), url, same_site)
             if len(found.items) < MIN_ITEMS:
                 # Same URL shape, other layout: an archive beside a section front.
                 # This page gets a plan of its own.
@@ -97,7 +117,7 @@ class Navigator:
                 path = urlparse(url).path or "/"
                 plan = await self._plan(page, url, same_site, (site, path))
                 if plan is not None and plan.page_kind == "listing":
-                    found = read_links(plan, await page.content(), url, same_site)
+                    found = self._read(plan, await page.content(), url, same_site)
                     if len(found.items) < MIN_ITEMS:
                         return None
 
@@ -113,7 +133,7 @@ class Navigator:
                 page,
                 url,
                 plan.load_more,
-                lambda html: read_links(plan, html, url, same_site).items,
+                lambda html: self._read(plan, html, url, same_site).items,
                 clicks,
                 wanted,
             )
@@ -168,6 +188,8 @@ class Navigator:
             self._failed[site] += 1
             logger.info("No crawl plan for %s checked out", url)
             return None
+        if plan.page_kind == "listing":
+            plan = await self._review(page, url, prompt, plan, same_site)
 
         logger.debug("Plan for %s: %s", url, plan.model_dump_json())
         logger.info(
@@ -211,14 +233,60 @@ class Navigator:
             return None
         return plan
 
-    async def _ask(self, prompt: str) -> Optional[NavigationPlan]:
+    async def _review(
+        self, page, url: str, prompt: str, plan: NavigationPlan, same_site: SameSite
+    ) -> NavigationPlan:
+        # A class the items share is often the site menu's too; only reading the
+        # links tells them apart, and that is the model's call.
+        html = await page.content()
+        links = item_links_with_text(plan, html, url, same_site)[:REVIEW_LINKS]
+        listed = "\n".join(
+            f"{n}. {text or '(no text)'} | {link} | in: {place or 'the page'}"
+            for n, (link, text, place) in enumerate(links, 1)
+        )
+        review = await self._ask(
+            REVIEW_PROMPT.format(prompt=prompt, xpath=plan.item_links, links=listed),
+            ItemReview,
+        )
+        if review is None:
+            return plan
+        wrong = {links[n - 1][0] for n in review.not_items if 1 <= n <= len(links)}
+        if not wrong:
+            return plan
+        if review.item_links.strip():
+            fixed = plan.model_copy(update={"item_links": review.item_links})
+            items = read_links(fixed, html, url, same_site).items
+            if len(items) >= MIN_ITEMS and not wrong & set(items):
+                logger.debug("Item links for %s corrected on review", url)
+                return fixed
+        logger.debug(
+            "Leaving out %d links on %s that are not items: %s",
+            len(wrong),
+            url,
+            sorted(wrong),
+        )
+        self._not_items[(urlparse(url).netloc, plan.item_links)] = wrong
+        return plan
+
+    def _read(
+        self, plan: NavigationPlan, html: str, url: str, same_site: SameSite
+    ) -> PageLinks:
+        found = read_links(plan, html, url, same_site)
+        wrong = self._not_items.get((urlparse(url).netloc, plan.item_links))
+        if wrong:
+            found.items = [u for u in found.items if u not in wrong]
+        return found
+
+    async def _ask(
+        self, prompt: str, schema: Type[BaseModel] = NavigationPlan
+    ) -> Optional[BaseModel]:
         # A busy or briefly unreachable server is asked once more.
         for _ in range(ASK_ATTEMPTS):
             self.calls += 1
             async with self._asking:
-                plan = await ask(self.llm, prompt, NavigationPlan, SYSTEM_PROMPT)
-            if plan is not None:
-                return plan
+                answer = await ask(self.llm, prompt, schema, SYSTEM_PROMPT)
+            if answer is not None:
+                return answer
         return None
 
     def _plan_count(self, site: str) -> int:
