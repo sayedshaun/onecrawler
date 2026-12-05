@@ -63,10 +63,28 @@ class TestProvidersSendTheSystemPrompt:
 
         await llm.generate("the page", Page, system="the rules")
 
-        assert sent[0]["messages"] == [
-            {"role": "system", "content": "the rules"},
-            {"role": "user", "content": "the page"},
-        ]
+        system, user = sent[0]["messages"]
+        assert system["role"] == "system"
+        assert system["content"].startswith("the rules\n\nReply with one JSON object")
+        assert '"title"' in system["content"]
+        assert user == {"role": "user", "content": "the page"}
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            '```json\n{"title": "Hello"}\n```',
+            'Here is the plan:\n{"title": "Hello"}\nDone.',
+        ],
+    )
+    async def test_openai_reads_json_a_server_wrapped_in_text(self, content):
+        # Some OpenAI-compatible servers ignore response_format.
+        _, transport = _capture({"choices": [{"message": {"content": content}}]})
+        llm = OpenAILLM(base_url="http://llm.test/v1")
+        llm.client = httpx.AsyncClient(
+            base_url="http://llm.test/v1", transport=transport
+        )
+
+        assert await llm.generate("the page", Page) == Page(title="Hello")
 
     async def test_ollama_sends_the_system_field(self):
         sent, transport = _capture({"response": '{"title": "Hello"}'})
@@ -97,7 +115,8 @@ class TestPrompt:
         result = await strategy.extract("https://example.com", html="<h1>Hello</h1>")
 
         system, user = sent[0]["messages"]
-        assert system == {"role": "system", "content": SYSTEM_PROMPT}
+        assert system["role"] == "system"
+        assert system["content"].startswith(SYSTEM_PROMPT)
         assert user["content"].startswith("<page>\n# Hello\n</page>")
         assert result == Page(title="Hello")
 

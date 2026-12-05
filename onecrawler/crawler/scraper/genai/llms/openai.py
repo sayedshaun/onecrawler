@@ -1,3 +1,5 @@
+import json
+import re
 from typing import Any, Optional, Type, TypeVar
 
 import httpx
@@ -6,6 +8,23 @@ from pydantic import BaseModel
 from .base import BaseLLM
 
 T = TypeVar("T", bound=BaseModel)
+
+# Said in words as well as in response_format, which some OpenAI-compatible servers
+# ignore.
+_JSON_REPLY = (
+    "Reply with one JSON object and nothing else, following this JSON schema:\n{schema}"
+)
+
+_FENCED = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
+
+
+def _json_text(content: str) -> str:
+    """The JSON object in a reply, from inside a code fence or surrounding text."""
+    fenced = _FENCED.search(content)
+    if fenced:
+        content = fenced.group(1)
+    start, end = content.find("{"), content.rfind("}")
+    return content[start : end + 1] if 0 <= start < end else content
 
 
 class OpenAILLM(BaseLLM):
@@ -98,6 +117,13 @@ class OpenAILLM(BaseLLM):
         schema: Optional[Type[T]] = None,
         system: Optional[str] = None,
     ) -> T | str:
+        strict_schema = (
+            self._to_strict_schema(schema.model_json_schema()) if schema else None
+        )
+        if strict_schema is not None:
+            format_note = _JSON_REPLY.format(schema=json.dumps(strict_schema))
+            system = f"{system}\n\n{format_note}" if system else format_note
+
         messages = [{"role": "user", "content": prompt}]
         if system:
             messages.insert(0, {"role": "system", "content": system})
@@ -114,7 +140,7 @@ class OpenAILLM(BaseLLM):
                 "json_schema": {
                     "name": schema.__name__,
                     "strict": True,
-                    "schema": self._to_strict_schema(schema.model_json_schema()),
+                    "schema": strict_schema,
                 },
             }
 
@@ -143,7 +169,7 @@ class OpenAILLM(BaseLLM):
         if schema is None:
             return content
 
-        return schema.model_validate_json(content)
+        return schema.model_validate_json(_json_text(content))
 
     async def close(self) -> None:
         await self.client.aclose()
