@@ -241,8 +241,8 @@ class Navigator:
         html = await page.content()
         links = item_links_with_text(plan, html, url, same_site)[:REVIEW_LINKS]
         listed = "\n".join(
-            f"{n}. {text or '(no text)'} | {link}"
-            for n, (link, text) in enumerate(links, 1)
+            f"{n}. {text or '(no text)'} | {link} | in: {place or 'the page'}"
+            for n, (link, text, place) in enumerate(links, 1)
         )
         review = await self._ask(
             REVIEW_PROMPT.format(prompt=prompt, xpath=plan.item_links, links=listed),

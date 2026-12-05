@@ -236,6 +236,43 @@ def text_of(match, limit: int = 80) -> str:
     return text[:limit] + "…" if len(text) > limit else text
 
 
+_HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+_REGIONS = {"header", "nav", "main", "aside", "footer"}
+
+
+def place_of(match, limit: int = 60) -> str:
+    """Where a match sits on its page: its region, such as nav or aside, and the heading
+    over the block it is in, as "aside > Most popular"."""
+    if not isinstance(match, etree._Element):
+        return ""
+    region = next((a.tag for a in match.iterancestors() if a.tag in _REGIONS), "")
+    return " > ".join(part for part in (region, _heading_over(match, limit)) if part)
+
+
+def _heading_over(match, limit: int) -> str:
+    # The nearest heading before the match or one of its blocks, at the same level:
+    # a list's title sits beside the list, alone or in a wrapper of its own. The title
+    # of an item before this one comes with that item's link, so it is not taken for
+    # the list's.
+    for node in (match, *match.iterancestors()):
+        for sibling in node.itersiblings(preceding=True):
+            heading = _heading_in(sibling)
+            if heading is not None:
+                return text_of(heading, limit)
+    return ""
+
+
+def _heading_in(element):
+    # An empty heading is a layout slot, not a title.
+    if not isinstance(element.tag, str):
+        return None
+    if element.tag in _HEADINGS:
+        return element if text_of(element) else None
+    if any(a.get("href") for a in element.iter("a")):
+        return None
+    return next((h for h in element.iter(*_HEADINGS) if text_of(h)), None)
+
+
 def link_urls(found: list, base: str) -> List[str]:
     """The absolute http(s) URLs of what ``find`` returned, in page order, once each.
 

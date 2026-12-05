@@ -15,7 +15,13 @@ from onecrawler.crawler.navigator import (
     page_url,
     url_shape,
 )
-from onecrawler.crawler.navigator.dom import find, link_urls, parse, skeleton
+from onecrawler.crawler.navigator.dom import (
+    find,
+    link_urls,
+    parse,
+    place_of,
+    skeleton,
+)
 from onecrawler.crawler.navigator.load_more import load_more
 from onecrawler.crawler.navigator.plan import ItemReview, problems, read_links
 
@@ -106,6 +112,26 @@ class TestReadingThePage:
         found = find(tree, "//div[@class='card']") + find(tree, "//a/@href")
 
         assert link_urls(found, SITE) == [f"{SITE}/a", f"{SITE}/b"]
+
+    def test_a_link_is_placed_under_its_list_heading_not_an_earlier_item(self):
+        page = parse(
+            "<main><h1>Latest</h1><ul>"
+            '<li><h3><a href="/a">A</a></h3></li><li><h3><a href="/b">B</a></h3></li>'
+            "</ul></main>"
+            '<aside><div class="box"><h2>Most popular</h2>'
+            '<ul><li><h3></h3><a href="/c">C</a></li></ul></div>'
+            '<div><div class="title"><h2>Read next</h2></div>'
+            '<ul><li><a href="/d">D</a></li></ul></div></aside>'
+        )
+
+        places = [place_of(a) for a in page.iter("a")]
+
+        assert places == [
+            "main > Latest",
+            "main > Latest",
+            "aside > Most popular",
+            "aside > Read next",
+        ]
 
     def test_a_path_that_matches_nothing_is_not_guessed_at(self):
         """It goes back to the model to fix instead."""
@@ -387,7 +413,7 @@ class TestNavigator:
         )
 
         (prompt,) = navigator.reviewed
-        assert f"1. Story 1 | {SITE}/politics/1" in prompt
+        assert f"1. Story 1 | {SITE}/politics/1 | in: main" in prompt
 
     async def test_a_corrected_xpath_from_the_review_is_used(self):
         menu_class = GOOD.model_copy(

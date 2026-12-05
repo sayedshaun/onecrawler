@@ -51,11 +51,14 @@ Return a corrected plan."""
 
 REVIEW_PROMPT = """{prompt}
 
-Your plan's item_links, {xpath!r}, found these links on the page, as number, text
-and URL:
+Your plan's item_links, {xpath!r}, found these links on the page, as number, text,
+URL, and where the link sits: the page region (header, nav, main, aside, footer) and
+the heading over its block, when there is one:
 {links}
 
 Which of them are not items of the page's main list: menu or navigation links, the
-home page or other sections, sign-in or account links, ads, widgets? Give their
+home page or other sections, sign-in or account links, ads, widgets such as "most
+read" or "popular"? Judge by where a link sits, not by its date or topic: an older
+item in the main list is still an item. Give their
 numbers as not_items, or [] when every link is an item. When some are not, give as
 item_links an XPath that matches the items and none of those, or "" if you cannot."""
