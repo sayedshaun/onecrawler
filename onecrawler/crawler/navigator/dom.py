@@ -192,9 +192,10 @@ def attempts(xpath: str) -> Iterable[str]:
             yield "//" + "/".join(steps[named[-1] :])
 
 
+# Plain raw strings: docformatter mistakes adjacent triple-quoted ones for a docstring.
 _CLASS_NAME = re.compile(
-    r"""@class\s*=\s*(["'])([^\s"']+)\1"""
-    r"""|contains\(\s*@class\s*,\s*(["'])([^\s"']+)\3\s*\)"""
+    r"@class\s*=\s*([\"'])([^\s\"']+)\1"
+    r"|contains\(\s*@class\s*,\s*([\"'])([^\s\"']+)\3\s*\)"
 )
 
 
