@@ -108,10 +108,18 @@ reads the page once and names, as XPath:
 
 Each answer is checked on the live page before it is used: the items must be links on
 the site, the next page must be one, and "load more" is clicked once and must add
-items. A part that fails is sent back to the model once, then dropped. Pages of the
-same layout share the plan, and the item pages themselves are kept with no model
-call, so a crawl of hundreds of pages costs a handful of calls. If no plan checks out
-on the start page, the crawl falls back to following every link.
+items. A part that fails, including an XPath that matches nothing, is sent back to the
+model once, then dropped.
+
+The model then reviews the item links its plan found, each with its text and where it
+sits on the page: its region (header, nav, main, aside, footer) and the heading over
+its block. It names the ones that are not items, such as a menu or a "most popular"
+box that shares the items' class, and those are left out, or a corrected XPath it gives
+is used. That is one more call per kind of page.
+
+Pages of the same layout share the plan, and the item pages themselves are kept with
+no model call, so a crawl of hundreds of pages costs a handful of calls. If no plan
+checks out on the start page, the crawl falls back to following every link.
 
 To keep only some pages of the list, give `--pages`:
 
@@ -125,6 +133,12 @@ its number (`/page/2`, `?page=2`), the crawl goes straight to page 10's URL. Oth
 pages 1 to 9 are opened to reach it, and their stories are not kept; a "load more" list
 is clicked through. The list's sub-sections are not followed. With `--pages`, there is
 no limit on the pages kept unless you give `-n`.
+
+A range far into a list, such as `--pages 200-300`, is practical when the page number
+is in the URL: the crawl starts at page 200. With a next link alone, pages 1 to 199
+are opened one by one first. On a "load more" list every page is a click on one
+growing page, so a far range is slow and often stopped by the site, and a list that
+loads as you scroll has no pages to count.
 
 `--include` and `--exclude` filter the items kept, not the listing pages that lead
 to them. The model is called through an OpenAI-compatible API: OpenAI's own, or
