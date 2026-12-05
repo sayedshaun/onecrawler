@@ -105,7 +105,8 @@ class Settings:
             clicks (each click is a page); the listing's sub-sections are not
             followed. ``None`` (the default) keeps every page's items.
         concurrency (int): Number of concurrent workers/pages.
-        max_retries (int): Number of retries for failed requests/actions.
+        max_retries (int): Attempts, in all, at loading a page, each with twice
+            the previous one's time, and at a GenAI call.
         request_timeout (int): Timeout for requests in seconds.
         retry_delay (int): Delay between retries in seconds.
         proxies (Optional[List[ProxySettings]]): Proxies to use. A single proxy

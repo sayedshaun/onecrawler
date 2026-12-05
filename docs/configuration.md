@@ -41,7 +41,7 @@ settings = Settings(
 | `max_load_more` | `20` | Clicks, at most, on a listing page's "load more" control when `navigator` is set |
 | `keep_html` | `False` | Add each page's rendered HTML to its result under `"html"`, for `Extractor` to read later |
 | `concurrency` | `10` | Number of async workers |
-| `max_retries` | `2` | Retry attempts for transient failures |
+| `max_retries` | `2` | Attempts, in all, at loading a page (each one with twice the previous one's time) and at a GenAI call |
 | `request_timeout` | `10` | Per-request timeout in seconds |
 | `retry_delay` | `1` | Base delay between retries |
 | `logging_level` | `None` | Log level (e.g. `"INFO"`); `None` leaves logging unconfigured |

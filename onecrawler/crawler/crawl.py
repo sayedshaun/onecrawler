@@ -73,6 +73,8 @@ class CrawlerRuntime:
         timeout: Optional[int] = None,
         settle_delay: int = 0,
         show_progress: bool = True,
+        max_retries: int = 1,
+        retry_delay: float = 0,
         *args,
         **kwargs,
     ):
@@ -106,6 +108,8 @@ class CrawlerRuntime:
         self.timeout = timeout or browser_settings.timeout
         self.settle_delay = settle_delay
         self.show_progress = show_progress
+        self.max_retries = max(max_retries, 1)
+        self.retry_delay = retry_delay
 
         self._active_workers = 0
         self._active_lock = asyncio.Lock()
@@ -301,16 +305,7 @@ class CrawlerRuntime:
         self._link_allowed_cache.clear()
 
     async def _process_url(self, url: str, page):
-        try:
-            await goto(
-                page,
-                url,
-                wait_until=self.wait_until,
-                timeout=self.timeout,
-                settle_delay=self.settle_delay,
-            )
-        except Exception as e:
-            logger.warning("Failed to load %s: %s", url, e)
+        if not await self._load(url, page):
             return
 
         if page.url and page.url != url:
@@ -323,6 +318,34 @@ class CrawlerRuntime:
             await self._navigate(url, page)
         else:
             await self._follow_every_link(url, page)
+
+    async def _load(self, url: str, page) -> bool:
+        """Loads ``url``, trying again with twice the time after a load that failed, as
+        a slow site's page often does at the first try; ``max_retries`` loads in all."""
+        timeout = self.timeout
+        for attempt in range(1, self.max_retries + 1):
+            try:
+                await goto(
+                    page,
+                    url,
+                    wait_until=self.wait_until,
+                    timeout=timeout,
+                    settle_delay=self.settle_delay,
+                )
+                return True
+            except Exception as e:
+                if attempt == self.max_retries:
+                    logger.warning("Failed to load %s: %s", url, e)
+                    return False
+                timeout *= 2
+                logger.info(
+                    "Loading %s failed; trying again with %d s: %s",
+                    url,
+                    timeout // 1000,
+                    str(e).splitlines()[0],
+                )
+                await asyncio.sleep(self.retry_delay)
+        return False
 
     async def _follow_every_link(self, url: str, page):
         if self.enable_human_behaviors:
@@ -722,6 +745,8 @@ class Crawler(BaseEngine):
             timeout=self.settings.browser_settings.timeout,
             settle_delay=self.settings.browser_settings.settle_delay,
             show_progress=self.settings.show_progress,
+            max_retries=self.settings.max_retries,
+            retry_delay=self.settings.retry_delay,
         )
         return runtime, pool
 

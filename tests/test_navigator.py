@@ -644,3 +644,35 @@ class TestLoadMoreBatches:
 
         assert [len(batch) for batch in visit.batches] == [5, 5, 5]
         assert visit.batches[0][0] == f"{SITE}/politics/1"
+
+
+class FlakyPage:
+    """A page whose first ``failures`` loads time out."""
+
+    def __init__(self, failures):
+        self.failures, self.timeouts = failures, []
+
+    async def goto(self, url, wait_until=None, timeout=None):
+        self.timeouts.append(timeout)
+        if len(self.timeouts) <= self.failures:
+            raise TimeoutError(f"Timeout {timeout}ms exceeded.")
+
+
+class TestPageLoads:
+    def _runtime(self, max_retries):
+        runtime = _runtime(FakeNavigator(None))
+        runtime.wait_until, runtime.timeout, runtime.settle_delay = "load", 30000, 0
+        runtime.max_retries, runtime.retry_delay = max_retries, 0
+        return runtime
+
+    async def test_a_page_that_times_out_is_tried_again_with_twice_the_time(self):
+        page = FlakyPage(failures=1)
+
+        assert await self._runtime(max_retries=2)._load(LIST, page) is True
+        assert page.timeouts == [30000, 60000]
+
+    async def test_a_page_is_given_up_after_max_retries_loads(self):
+        page = FlakyPage(failures=5)
+
+        assert await self._runtime(max_retries=2)._load(LIST, page) is False
+        assert page.timeouts == [30000, 60000]
