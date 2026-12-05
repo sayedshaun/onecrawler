@@ -36,6 +36,7 @@ settings = Settings(
 | `scraping_strategy` | `"heuristic"` | `heuristic`, `genai`, or `markdownify` extraction |
 | `scraping_output_format` | `"json"` | `markdown`, `json`, `xml`, or `xmltei` (ignored by `markdownify`, which always returns markdown) |
 | `exclude_selectors` | `None` | CSS selectors (e.g. `["nav", "footer"]`) to strip before HTML-to-Markdown conversion; used by `markdownify` and `genai` |
+| `keep_html` | `False` | Add each page's rendered HTML to its result under `"html"`, for `Extractor` to read later |
 | `concurrency` | `10` | Number of async workers |
 | `max_retries` | `2` | Retry attempts for transient failures |
 | `request_timeout` | `10` | Per-request timeout in seconds |

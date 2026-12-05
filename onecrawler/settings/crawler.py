@@ -79,6 +79,10 @@ class Settings:
             Markdown conversion. Applies to the ``markdownify`` and ``genai``
             strategies, which both convert whole-page HTML. ``None`` (the
             default) converts the page as-is.
+        keep_html (bool): Whether each result also carries the page's rendered HTML,
+            under ``"html"``. Off by default, as a page's HTML is often 100 KB or more;
+            turn it on to run ``Extractor`` over the results later, which reads
+            values (link titles, class names) that text and Markdown drop.
         genai (Optional[LLMSettings]): Configuration for AI-powered scraping.
         concurrency (int): Number of concurrent workers/pages.
         max_retries (int): Number of retries for failed requests/actions.
@@ -108,6 +112,7 @@ class Settings:
     scraping_strategy: Literal["heuristic", "genai", "markdownify"] = "heuristic"
     scraping_output_format: Literal["markdown", "json", "xml", "xmltei"] = "json"
     exclude_selectors: Optional[List[str]] = None
+    keep_html: bool = False
 
     genai: Optional[LLMSettings] = None
 

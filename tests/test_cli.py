@@ -115,6 +115,12 @@ class TestCrawl:
         assert settings.browser_settings.headless is False
         assert settings.show_progress is False
 
+    @pytest.mark.parametrize("command", ["crawl", "scrape"])
+    def test_html_keeps_each_pages_html(self, command):
+        invoke(command, "https://example.com", "--html")
+
+        assert FakeEngine.seen_settings.keep_html is True
+
     def test_no_pages_is_a_failure(self):
         """An unreachable seed only logs a warning; a script must not read the empty
         result as success."""
