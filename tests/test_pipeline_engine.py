@@ -190,6 +190,7 @@ class TestPipeline:
                 timeout=self.mock_settings.genai.timeout,
                 think=self.mock_settings.genai.think,
                 exclude_selectors=self.mock_settings.exclude_selectors,
+                strip_links=self.mock_settings.strip_links,
                 browser=mock_chrome_instance,
             )
             mock_strategy_instance.initialize.assert_called_once()

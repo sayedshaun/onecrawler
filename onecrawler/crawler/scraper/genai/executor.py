@@ -15,6 +15,17 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["LLMConfigurationError", "LLMStrategy"]
 
+# Most of a page, as Markdown, is links: menus, related stories and footers, each
+# with its full URL. A link's text is kept and its URL dropped, and the converter
+# removes navigation and page chrome; an article's text stays.
+_WITHOUT_LINKS = {
+    "strip_tags": ["a"],
+    "skip_images": True,
+    "preprocessing": htm.PreprocessingOptions(
+        enabled=True, preset="aggressive", remove_navigation=True
+    ),
+}
+
 
 class LLMStrategy:
     """Extracts structured content from a page using an LLM.
@@ -30,6 +41,9 @@ class LLMStrategy:
 
     Pass ``exclude_selectors`` (e.g. ``["nav", "footer", ".cookie-banner"]``)
     to deterministically strip known chrome before conversion, at no LLM cost.
+    Pass ``strip_links=True`` to drop link URLs, images and page chrome (menus,
+    share buttons, "more stories" boxes) on any site, for a schema that wants a
+    page's text rather than its links: what the model reads shrinks several-fold.
     """
 
     def __init__(
@@ -45,6 +59,7 @@ class LLMStrategy:
         browser: Optional["GoogleChrome"] = None,
         think: bool = False,
         exclude_selectors: Optional[List[str]] = None,
+        strip_links: bool = False,
     ):
         self.browser = browser
         self.max_retries = max_retries
@@ -62,6 +77,7 @@ class LLMStrategy:
             heading_style="atx",
             bullets="-",
             exclude_selectors=HIDDEN_SELECTORS + list(exclude_selectors or []),
+            **(_WITHOUT_LINKS if strip_links else {}),
         )
 
     async def initialize(self) -> None:

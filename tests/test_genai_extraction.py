@@ -18,6 +18,7 @@ from onecrawler.crawler.scraper.genai.executor import (
 )
 from onecrawler.crawler.scraper.genai.llms import GeminiLLM, OllamaLLM, OpenAILLM
 from onecrawler.crawler.scraper.genai.prompt import SYSTEM_PROMPT
+from onecrawler.settings import Settings
 
 
 class Page(BaseModel):
@@ -243,3 +244,45 @@ class TestCrawler:
             await _runtime(extract)._extract_and_store(
                 "https://example.com", FakePage()
             )
+
+
+class TestStripLinks:
+    ARTICLE = (
+        "<html><head><meta name='author' content='A. Writer'></head><body>"
+        "<nav><ul><li><a href='/politics'>Politics</a></li>"
+        "<li><a href='/sport'>Sport</a></li></ul></nav>"
+        "<article><img src='https://cdn.test/a.jpg' alt='a photo'>"
+        "<p>The minister said the <a href='https://news.test/budget'>budget</a> "
+        "would be cut by a tenth.</p></article></body></html>"
+    )
+
+    def test_off_by_default_the_model_reads_every_link(self):
+        markdown = _strategy(_capture(OPENAI_REPLY)[1])._html_to_markdown(self.ARTICLE)
+
+        assert Settings().strip_links is False
+        assert "](https://news.test/budget)" in markdown
+
+    def test_on_links_keep_their_text_and_lose_their_urls(self):
+        markdown = self._stripped()
+
+        assert "The minister said the budget would be cut" in markdown
+        assert "news.test" not in markdown
+
+    def test_on_images_and_menus_go(self):
+        markdown = self._stripped()
+
+        assert "cdn.test" not in markdown
+        assert "Politics" not in markdown
+
+    def test_on_the_page_metadata_stays_for_its_author_and_date(self):
+        assert "A. Writer" in self._stripped()
+
+    def _stripped(self) -> str:
+        strategy = LLMStrategy(
+            provider="openai",
+            model_name="m",
+            max_retries=1,
+            base_url="http://llm.test/v1",
+            strip_links=True,
+        )
+        return strategy._html_to_markdown(self.ARTICLE)

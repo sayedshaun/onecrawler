@@ -86,6 +86,12 @@ class Settings:
             Markdown conversion. Applies to the ``markdownify`` and ``genai``
             strategies, which both convert whole-page HTML. ``None`` (the
             default) converts the page as-is.
+        strip_links (bool): Whether the ``genai`` strategy drops, before the model
+            reads a page, its link URLs (keeping the link text), its images and its
+            page chrome: menus, share buttons, boxes of more stories. On a news
+            page this cuts what the model reads, and the time it takes, several-
+            fold. Leave it off when the schema asks for links, such as a list's
+            item URLs.
         keep_html (bool): Whether each result also carries the page's rendered HTML,
             under ``"html"``. Off by default, as a page's HTML is often 100 KB or more;
             turn it on to run ``Extractor`` over the results later, which reads
@@ -133,6 +139,7 @@ class Settings:
     scraping_strategy: Literal["heuristic", "genai", "markdownify"] = "heuristic"
     scraping_output_format: Literal["markdown", "json", "xml", "xmltei"] = "json"
     exclude_selectors: Optional[List[str]] = None
+    strip_links: bool = False
     keep_html: bool = False
 
     genai: Optional[LLMSettings] = None
