@@ -411,7 +411,7 @@ settings = Settings(
 > Ollama requires a running local instance. Install it from [ollama.com](https://ollama.com) and pull your model (`ollama pull llama3:8b`) before running.
 
 > [!WARNING]
-> For "thinking" models (qwen3, deepseek-r1, etc.), keep `LLMSettings(think=False)` (the default). Ollama returns an empty response for schema-constrained structured output when thinking is enabled. Set `think=True` only for free-form, non-schema use.
+> onecrawler reaches Ollama through its OpenAI-compatible endpoint, which ignores `num_ctx`. Ollama's default context is small, so a long page is cut off: set a larger context on the model (`PARAMETER num_ctx 32768` in a Modelfile) or the server (`OLLAMA_CONTEXT_LENGTH=32768`).
 
 ---
 

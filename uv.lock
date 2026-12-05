@@ -442,6 +442,18 @@ wheels = [
 ]
 
 [[package]]
+name = "deepharness"
+version = "0.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ac/95/3082d89f2aa0049051589cf638a7d39ee1fc69a7ca0b8488d6e44bc7c16b/deepharness-0.3.0.tar.gz", hash = "sha256:9a694a22195184eb6a5b6cc0cb65da207b62f8b2941122ed9321e9e18ab4cba4", size = 130131, upload-time = "2026-11-15T14:42:43.825Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6e/8c/27b57cd57d600f3360f9621e873514bdf35e374d0105d8e21fcd311564e7/deepharness-0.3.0-py3-none-any.whl", hash = "sha256:64494731e463f8daa98b33091e3c1e6b5cbb0337cb084091cc519ac179f8c439", size = 99002, upload-time = "2026-11-15T14:42:42.174Z" },
+]
+
+[[package]]
 name = "distlib"
 version = "0.4.3"
 source = { registry = "https://pypi.org/simple" }
@@ -1151,6 +1163,7 @@ version = "0.1.11"
 source = { editable = "." }
 dependencies = [
     { name = "curl-cffi" },
+    { name = "deepharness" },
     { name = "html-to-markdown" },
     { name = "httpx" },
     { name = "lxml" },
@@ -1180,6 +1193,7 @@ dev = [
 requires-dist = [
     { name = "black", marker = "extra == 'dev'", specifier = ">=26.3.1" },
     { name = "curl-cffi", specifier = ">=0.15.0" },
+    { name = "deepharness", specifier = ">=0.3.0" },
     { name = "html-to-markdown", specifier = ">=3.8.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "isort", marker = "extra == 'dev'", specifier = ">=8.0.1" },

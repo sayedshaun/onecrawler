@@ -1,21 +1,50 @@
+"""The LLM behind GenAI extraction and the navigator, reached through deepharness.
+
+deepharness talks to the provider: its request format, retries on 429 and 5xx with
+backoff, and reasoning. This module adds what a scraper needs on top: the reply's JSON
+format, said in words so that every provider and OpenAI-compatible server follows it, a
+lenient read of a reply that wraps the JSON in a code fence or prose, and validation
+against the caller's Pydantic schema.
+"""
+
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
+import os
+import re
 from typing import Any, Optional, Type
 
+from deepharness import Gemini, Ollama, OpenAI
+from deepharness.providers import LLM
 from pydantic import BaseModel
 
 from ....settings.genai import LLMProvider
-from .llms import GeminiLLM, OllamaLLM, OpenAILLM
-from .llms.base import BaseLLM
+
+logger = logging.getLogger(__name__)
+
+_JSON_REPLY = (
+    "Reply with one JSON object and nothing else, following this JSON schema:\n{schema}"
+)
+
+_FENCED = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
+
+# provider_kwargs that reach the model; deepharness takes no others.
+_SENT = ("temperature", "reasoning_effort")
+
+
+def _json_text(content: str) -> str:
+    """The JSON object in a reply, from inside a code fence or surrounding text."""
+    fenced = _FENCED.search(content)
+    if fenced:
+        content = fenced.group(1)
+    start, end = content.find("{"), content.rfind("}")
+    return content[start : end + 1] if 0 <= start < end else content
 
 
 class ModelManager:
-    """Provider-agnostic LLM factory + runtime wrapper.
-
-    - Keeps provider isolation
-    - Prevents invalid kwargs leaking across providers
-    - Supports structured outputs via Pydantic
-    """
+    """One model, asked for a reply that fits a Pydantic schema."""
 
     def __init__(
         self,
@@ -27,7 +56,6 @@ class ModelManager:
         provider_kwargs: Optional[dict[str, Any]] = None,
         timeout: Optional[float] = None,
         think: bool = False,
-        strict: bool = True,
     ) -> None:
         self.schema = schema
         self.model_provider = model_provider.lower()
@@ -36,92 +64,54 @@ class ModelManager:
         self.base_url = base_url
         self.timeout = timeout
         self.think = think
-        self.strict = strict
-
         self.provider_kwargs = provider_kwargs or {}
+        self.model: LLM = self._build_model()
 
-        self.model: BaseLLM = self._build_model()
-
-    def _build_model(self) -> BaseLLM:
+    def _build_model(self) -> LLM:
         provider = self.model_provider
+        options = self._options()
 
         if provider == LLMProvider.OLLAMA:
-            return OllamaLLM(
-                model=self.model_name,
-                base_url=self.base_url or "http://localhost:11434",
-                think=self.think,
-                **self._timeout_kwargs(),
-                **self._filter_kwargs("ollama"),
-            )
+            # Ollama's OpenAI-compatible endpoint lives under /v1.
+            base_url = (self.base_url or "http://localhost:11434").rstrip("/")
+            if not base_url.endswith("/v1"):
+                base_url += "/v1"
+            return Ollama(self.model_name, base_url=base_url, **options)
 
         if provider in {"gemini", LLMProvider.GOOGLE}:
-            if not self.api_key:
-                raise ValueError("api_key is required for Gemini")
-
-            return GeminiLLM(
-                api_key=self.api_key,
-                model=self.model_name,
-                base_url=(
-                    self.base_url or "https://generativelanguage.googleapis.com/v1beta"
-                ),
-                **self._timeout_kwargs(),
-                **self._filter_kwargs("gemini"),
-            )
+            if self.base_url:
+                logger.warning("base_url is not used with Gemini")
+            if options.pop("temperature", None) is not None:
+                logger.warning("temperature is not sent to Gemini")
+            return Gemini(self.model_name, self.api_key, **options)
 
         if provider == LLMProvider.OPENAI:
             # A custom base_url means an OpenAI-compatible server (llama.cpp,
             # vLLM, LM Studio, ...), which is typically keyless. Only require a
             # key when targeting the real api.openai.com default.
-            if not self.api_key and not self.base_url:
+            if not (self.api_key or self.base_url or os.environ.get("OPENAI_API_KEY")):
                 raise ValueError(
                     "api_key is required for OpenAI. Set base_url to use a "
                     "keyless OpenAI-compatible server (e.g. llama.cpp, vLLM)."
                 )
-
-            return OpenAILLM(
-                api_key=self.api_key,
-                model=self.model_name,
-                base_url=self.base_url or "https://api.openai.com/v1",
-                **self._timeout_kwargs(),
-                **self._filter_kwargs("openai"),
+            return OpenAI(
+                self.model_name, self.api_key, base_url=self.base_url, **options
             )
 
         raise ValueError(f"Unsupported provider: {self.model_provider}")
 
-    def _timeout_kwargs(self) -> dict[str, Any]:
-        # Only override each provider's own default timeout when the caller
-        # actually configured one — passing timeout=None would otherwise
-        # disable httpx's timeout entirely instead of falling back to it.
-        return {"timeout": self.timeout} if self.timeout is not None else {}
-
-    def _filter_kwargs(self, provider: str) -> dict[str, Any]:
-        if not self.strict:
-            return self.provider_kwargs
-
-        allowed = {
-            "ollama": {
-                "num_ctx",
-                "num_predict",
-                "temperature",
-                "top_p",
-                "repeat_penalty",
-            },
-            "openai": {
-                "temperature",
-                "max_tokens",
-                "top_p",
-                "response_format",
-            },
-            "gemini": {
-                "temperature",
-                "topP",
-                "maxOutputTokens",
-                "responseMimeType",
-                "responseSchema",
-            },
-        }.get(provider, set())
-
-        return {k: v for k, v in self.provider_kwargs.items() if k in allowed}
+    def _options(self) -> dict[str, Any]:
+        unsent = sorted(set(self.provider_kwargs) - set(_SENT))
+        if unsent:
+            logger.warning(
+                "provider_kwargs %s are not sent; only %s are", unsent, ", ".join(_SENT)
+            )
+        options = {
+            k: self.provider_kwargs[k] for k in _SENT if k in self.provider_kwargs
+        }
+        if self.think and "reasoning_effort" not in options:
+            options["reasoning_effort"] = "medium"
+        return options
 
     async def generate(
         self,
@@ -129,11 +119,38 @@ class ModelManager:
         schema: Optional[Type[BaseModel]] = None,
         system: Optional[str] = None,
     ) -> Any:
-        resolved_schema = schema or self.schema
-        return await self.model.generate(prompt, resolved_schema, system=system)
+        """The model's reply to ``prompt``: an instance of ``schema``, or its text when
+        there is no schema.
+
+        Raises:
+            TimeoutError: When the call takes longer than ``timeout``.
+            pydantic.ValidationError: When the reply does not fit ``schema``.
+            deepharness.errors.ProviderError: When the provider refuses the request,
+                or fails after deepharness's own retries.
+        """
+        schema = schema or self.schema
+        if schema is not None:
+            note = _JSON_REPLY.format(schema=json.dumps(schema.model_json_schema()))
+            system = f"{system}\n\n{note}" if system else note
+
+        messages = [{"role": "user", "content": prompt}]
+        if system:
+            messages.insert(0, {"role": "system", "content": system})
+
+        call = self.model.agenerate(messages)
+        response = await (
+            asyncio.wait_for(call, self.timeout) if self.timeout else call
+        )
+        if not response.content:
+            raise RuntimeError(
+                f"The model returned no text (finish reason: {response.finish_reason})"
+            )
+        if schema is None:
+            return response.content
+        return schema.model_validate_json(_json_text(response.content))
 
     async def close(self) -> None:
-        await self.model.close()
+        await self.model.aclose()
 
     async def __aenter__(self) -> "ModelManager":
         return self

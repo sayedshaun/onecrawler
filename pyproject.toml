@@ -35,6 +35,7 @@ dependencies = [
     "html-to-markdown>=3.8.0",
     "typer>=0.29",
     "rich>=15",
+    "deepharness>=0.3.0",
 ]
 
 [project.scripts]

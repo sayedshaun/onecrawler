@@ -1,17 +1,15 @@
+"""ModelManager: the deepharness provider it builds, and how it asks for and reads a
+structured reply."""
+
+import asyncio
+import logging
+
 import pytest
-from pydantic import BaseModel
+from deepharness import Gemini, Ollama, OpenAI
+from deepharness.providers import CompletionResponse
+from pydantic import BaseModel, ValidationError
 
-from tests._support import ensure_package, load_module
-
-ensure_package("onecrawler")
-ensure_package("onecrawler.crawler")
-ensure_package("onecrawler.crawler.scraper")
-ensure_package("onecrawler.crawler.scraper.genai")
-
-model_module = load_module(
-    "onecrawler.crawler.scraper.genai.model",
-    "onecrawler/crawler/scraper/genai/model.py",
-)
+from onecrawler.crawler.scraper.genai.model import ModelManager
 
 
 class Output(BaseModel):
@@ -19,104 +17,135 @@ class Output(BaseModel):
 
 
 class FakeLLM:
-    instances = []
+    """Records the messages sent and answers with ``reply``."""
 
-    def __init__(self, **kwargs):
-        self.kwargs = kwargs
-        self.calls = []
-        FakeLLM.instances.append(self)
+    def __init__(self, reply: str = '{"title": "Hello"}', delay: float = 0):
+        self.reply = reply
+        self.delay = delay
+        self.sent = []
 
-    async def generate(self, prompt, schema=None, system=None):
-        self.calls.append((prompt, schema))
-        return {"prompt": prompt, "schema": schema}
+    async def agenerate(self, messages, *, tools=None):
+        self.sent.append(messages)
+        await asyncio.sleep(self.delay)
+        return CompletionResponse(content=self.reply)
 
-    async def close(self):
+    async def aclose(self):
         self.closed = True
 
 
-@pytest.fixture(autouse=True)
-def reset_fake_llm():
-    FakeLLM.instances = []
-
-
-@pytest.mark.asyncio
-async def test_llm_manager_uses_custom_provider_and_forwards_schema(monkeypatch):
-    monkeypatch.setattr(model_module, "OpenAILLM", FakeLLM)
-
-    manager = model_module.LLMManager(
-        schema=Output,
-        model_provider="openai",
-        model_name="test-model",
-        api_key="test-key",
+def _manager(llm: FakeLLM, **kwargs) -> ModelManager:
+    manager = ModelManager(
+        schema=Output, model_provider="openai", model_name="m", base_url="http://x/v1"
     )
-
-    result = await manager.generate("extract this")
-
-    assert isinstance(manager.model, FakeLLM)
-    assert manager.model.kwargs == {
-        "api_key": "test-key",
-        "model": "test-model",
-        "base_url": "https://api.openai.com/v1",
-    }
-    assert manager.model.calls == [("extract this", Output)]
-    assert result == {"prompt": "extract this", "schema": Output}
+    for name, value in kwargs.items():
+        setattr(manager, name, value)
+    manager.model = llm
+    return manager
 
 
-def test_llm_manager_supports_google_alias(monkeypatch):
-    monkeypatch.setattr(model_module, "GeminiLLM", FakeLLM)
+class TestProviders:
+    def test_openai_compatible_server_needs_no_key(self, monkeypatch):
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        manager = ModelManager(None, "openai", "local", base_url="http://x:8080/v1")
 
-    manager = model_module.LLMManager(
-        schema=Output,
-        model_provider="google",
-        model_name="gemini-test",
-        base_url="https://example.test",
-        api_key="test-key",
+        assert isinstance(manager.model, OpenAI)
+        assert not manager.model._http._config["headers"]
+
+    def test_openai_without_key_or_server_is_refused(self, monkeypatch):
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+        with pytest.raises(ValueError, match="api_key is required"):
+            ModelManager(None, "openai", "gpt-4o-mini")
+
+    @pytest.mark.parametrize("provider", ["google", "gemini"])
+    def test_google_is_gemini(self, provider):
+        manager = ModelManager(None, provider, "gemini-2.5-flash", api_key="k")
+
+        assert isinstance(manager.model, Gemini)
+
+    @pytest.mark.parametrize(
+        "base_url", [None, "http://localhost:11434", "http://localhost:11434/v1"]
     )
+    def test_ollama_is_reached_on_its_openai_endpoint(self, base_url):
+        manager = ModelManager(None, "ollama", "qwen3", base_url=base_url)
 
-    assert manager.model.kwargs == {
-        "api_key": "test-key",
-        "model": "gemini-test",
-        "base_url": "https://example.test",
-    }
+        assert isinstance(manager.model, Ollama)
+        assert manager.model._http._config["base_url"] == "http://localhost:11434/v1"
+
+    def test_unknown_provider_is_refused(self):
+        with pytest.raises(ValueError, match="Unsupported provider"):
+            ModelManager(None, "nope", "m")
 
 
-def test_llm_manager_rejects_missing_api_key():
-    with pytest.raises(ValueError, match="api_key is required"):
-        model_module.LLMManager(
-            schema=Output,
-            model_provider="openai",
-            model_name="test-model",
+class TestOptions:
+    def test_temperature_and_reasoning_effort_reach_the_model(self):
+        manager = ModelManager(
+            None,
+            "openai",
+            "m",
+            base_url="http://x/v1",
+            provider_kwargs={"temperature": 0, "reasoning_effort": "high"},
         )
 
+        assert manager.model._temperature == 0
+        assert manager.model._reasoning_effort == "high"
 
-def test_llm_manager_openai_allows_missing_key_with_custom_base_url(monkeypatch):
-    monkeypatch.setattr(model_module, "OpenAILLM", FakeLLM)
+    def test_think_asks_for_reasoning(self):
+        manager = ModelManager(None, "openai", "m", base_url="http://x/v1", think=True)
 
-    manager = model_module.LLMManager(
-        schema=Output,
-        model_provider="openai",
-        model_name="local-model",
-        base_url="http://localhost:8080/v1",
+        assert manager.model._reasoning_effort == "medium"
+
+    def test_other_options_are_named_as_not_sent(self, caplog):
+        with caplog.at_level(logging.WARNING):
+            ModelManager(
+                None,
+                "openai",
+                "m",
+                base_url="http://x/v1",
+                provider_kwargs={"top_p": 1},
+            )
+
+        assert "['top_p'] are not sent" in caplog.text
+
+
+class TestGenerate:
+    async def test_the_rules_and_the_json_format_go_in_the_system_message(self):
+        llm = FakeLLM()
+
+        result = await _manager(llm).generate("the page", system="the rules")
+
+        system, user = llm.sent[0]
+        assert system["role"] == "system"
+        assert system["content"].startswith("the rules\n\nReply with one JSON object")
+        assert '"title"' in system["content"]
+        assert user == {"role": "user", "content": "the page"}
+        assert result == Output(title="Hello")
+
+    @pytest.mark.parametrize(
+        "reply",
+        [
+            '```json\n{"title": "Hello"}\n```',
+            'Here it is:\n{"title": "Hello"}\nDone.',
+        ],
     )
+    async def test_json_wrapped_in_text_is_read(self, reply):
+        assert await _manager(FakeLLM(reply)).generate("p") == Output(title="Hello")
 
-    assert manager.model.kwargs == {
-        "api_key": None,
-        "model": "local-model",
-        "base_url": "http://localhost:8080/v1",
-    }
+    async def test_a_reply_that_does_not_fit_the_schema_is_an_error(self):
+        with pytest.raises(ValidationError):
+            await _manager(FakeLLM('{"name": "x"}')).generate("p")
 
+    async def test_no_text_is_an_error(self):
+        with pytest.raises(RuntimeError, match="no text"):
+            await _manager(FakeLLM("")).generate("p")
 
-@pytest.mark.asyncio
-async def test_openai_llm_sends_auth_header_only_when_keyed():
-    # model.py's `from .llms import OpenAILLM` already loaded the real class.
-    OpenAILLM = model_module.OpenAILLM
-    keyed = OpenAILLM(api_key="sk-abc", base_url="http://x/v1")
-    keyless = OpenAILLM(base_url="http://localhost:8080/v1")
-    try:
-        keyed_headers = {k.lower() for k in keyed.client.headers}
-        keyless_headers = {k.lower() for k in keyless.client.headers}
-        assert "authorization" in keyed_headers
-        assert "authorization" not in keyless_headers
-    finally:
-        await keyed.close()
-        await keyless.close()
+    async def test_a_call_longer_than_the_timeout_is_given_up(self):
+        manager = _manager(FakeLLM(delay=1), timeout=0.01)
+
+        with pytest.raises(TimeoutError):
+            await manager.generate("p")
+
+    async def test_without_a_schema_the_text_comes_back(self):
+        manager = _manager(FakeLLM("plain words"), schema=None)
+
+        assert await manager.generate("p") == "plain words"
