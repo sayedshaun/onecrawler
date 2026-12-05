@@ -70,7 +70,7 @@ below.
 #### Features
 
 - **Fast extraction**: No model calls, deterministic results
-- **Multiple formats**: Markdown, JSON, XML, and XML-TEI output
+- **Two formats**: JSON (text with metadata) or Markdown
 - **Language detection**: Automatic language identification
 - **Content cleaning**: Removes boilerplate and navigation
 
@@ -303,8 +303,6 @@ Scraping behavior is controlled through `Settings`:
 
 - **JSON**: Structured data with metadata
 - **Markdown**: Clean text formatting
-- **XML**: Original TEI-agnostic XML structure
-- **XML-TEI**: TEI-conformant XML output
 
 ### Markdownify Strategy
 

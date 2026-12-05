@@ -115,6 +115,12 @@ class TestCrawl:
         assert settings.browser_settings.headless is False
         assert settings.show_progress is False
 
+    @pytest.mark.parametrize("output_format", ["xml", "xmltei"])
+    def test_format_offers_only_json_and_markdown(self, output_format):
+        result = invoke("crawl", "https://example.com", "-f", output_format)
+
+        assert result.exit_code == 2
+
     @pytest.mark.parametrize("command", ["crawl", "scrape"])
     def test_html_keeps_each_pages_html(self, command):
         invoke(command, "https://example.com", "--html")

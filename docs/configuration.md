@@ -34,7 +34,7 @@ settings = Settings(
 | `include_link_patterns` | `None` | Allow-list URL paths such as `["/news/*"]` |
 | `exclude_link_patterns` | `None` | Deny-list URL paths such as `["/admin/*"]` |
 | `scraping_strategy` | `"heuristic"` | `heuristic`, `genai`, or `markdownify` extraction |
-| `scraping_output_format` | `"json"` | `markdown`, `json`, `xml`, or `xmltei` (ignored by `markdownify`, which always returns markdown) |
+| `scraping_output_format` | `"json"` | `markdown` or `json` (ignored by `markdownify`, which always returns markdown) |
 | `exclude_selectors` | `None` | CSS selectors (e.g. `["nav", "footer"]`) to strip before HTML-to-Markdown conversion; used by `markdownify` and `genai` |
 | `strip_links` | `False` | Leave link URLs (keeping their text) and images out of results, with any `scraping_strategy`; `genai` and `markdownify` also drop page chrome such as menus and share buttons. Cuts what a `genai` model reads several-fold. The `navigator` still reads every link |
 | `navigator` | `None` | An `LLMSettings` model that plans the crawl: once per kind of listing page it names the item links to keep, the next page, the "load more" control and the links to more of the list. `None` follows every link |

@@ -15,6 +15,11 @@ class TestCrawlerSettings:
         assert "--first-only" in first.browser_settings.args
         assert "--first-only" not in second.browser_settings.args
 
+    @pytest.mark.parametrize("output_format", ["xml", "xmltei"])
+    def test_only_json_and_markdown_are_output_formats(self, output_format):
+        with pytest.raises(ValueError, match="scraping_output_format"):
+            crawler_module.Settings(scraping_output_format=output_format)
+
     @pytest.mark.parametrize("pages", [(0, 3), (5, 2)])
     def test_listing_pages_must_count_from_one_upwards(self, pages):
         with pytest.raises(ValueError, match="listing_pages"):
