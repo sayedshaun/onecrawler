@@ -31,6 +31,15 @@ Keep it simple, readable, and modular.
 
 Branch off main and target main. Make sure the suite passes, across every supported Python version when the change touches crawling behaviour. Describe the defect and its cause, not the diff.
 
+## Releases
+
+Merging into main is not releasing. A release is made on purpose, when the maintainer decides that several changes on main together make a stable version.
+
+- Never bump the version, tag, draft a GitHub release, or publish anything unless the maintainer asks for that release. Publishing a GitHub release triggers the PyPI and Docker publishing workflows.
+- Merge finished changes into main as they are ready, and let them collect there until a release is called.
+- Before a release, main must pass the full suite on every supported Python version, and every dependency must resolve from PyPI. A `[tool.uv.sources]` git override is for development only.
+- One release, one version bump, with notes that list the changes since the last release and name every breaking change.
+
 ## Commands
 
 Every task is a Makefile target; run make with no arguments to list them.
