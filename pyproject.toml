@@ -77,6 +77,9 @@ target-version = "py310"
 # imports are "unused" only from ruff's local-usage perspective.
 "__init__.py" = ["F401", "F403"]
 
+[tool.uv.sources]
+deepharness = { git = "https://github.com/sayedshaun/deepharness", branch = "main" }
+
 [project.urls]
 Homepage = "https://github.com/sayedshaun/onecrawler"
 Documentation = "https://sayedshaun.github.io/onecrawler/"
