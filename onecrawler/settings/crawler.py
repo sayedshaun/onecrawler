@@ -1,7 +1,8 @@
 import logging
+import sys
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import List, Literal, Optional
+from typing import List, Literal, Optional, Tuple
 
 from ..proxy.pool import ProxyPool
 from .browser import BrowserSettings
@@ -55,6 +56,10 @@ _OUTPUT_FORMATS = tuple(s.value for s in OutputFormat)
 _PROXY_ROTATION_METHODS = tuple(s.value for s in ProxyRotationMethod)
 _LOGGING_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 
+# Pages collected when no limit is given, and the limit that means none.
+DEFAULT_LINK_LIMIT = 50
+NO_LIMIT = sys.maxsize
+
 
 @dataclass
 class Settings:
@@ -66,7 +71,9 @@ class Settings:
     Attributes:
         sitemap (SitemapSettings): Configuration for sitemap discovery.
         link_extraction_strategy (Literal["shallow", "deep"]): Strategy for finding links on pages.
-        link_extraction_limit (int): Maximum number of valid links to extract per run.
+        link_extraction_limit (Optional[int]): Maximum number of pages to collect per
+            run. ``None`` (the default) means 50, or no cap when ``listing_pages``
+            is set, since the page range already says where to stop.
         include_link_patterns (Optional[List[str]]): Wildcard patterns for links to include.
         exclude_link_patterns (Optional[List[str]]): Wildcard patterns for links to exclude.
         scraping_strategy (Literal["heuristic", "genai", "markdownify"]): Strategy for content extraction.
@@ -78,9 +85,34 @@ class Settings:
             Markdown conversion. Applies to the ``markdownify`` and ``genai``
             strategies, which both convert whole-page HTML. ``None`` (the
             default) converts the page as-is.
+        strip_links (bool): Whether results leave out link URLs (keeping the link
+            text) and images, whatever the ``scraping_strategy``. ``genai`` and
+            ``markdownify`` also drop page chrome (menus, share buttons, boxes of
+            more stories), which cuts what a ``genai`` model reads, and the time
+            it takes, several-fold on a news page. Leave it off when you want
+            the links, such as a list's item URLs. The ``navigator`` reads every
+            link either way.
+        keep_html (bool): Whether each result also carries the page's rendered HTML,
+            under ``"html"``. Off by default, as a page's HTML is often 100 KB or more;
+            turn it on to run ``Extractor`` over the results later, which reads
+            values (link titles, class names) that text and Markdown drop.
         genai (Optional[LLMSettings]): Configuration for AI-powered scraping.
+        navigator (Optional[LLMSettings]): A model to plan the crawl with. It is
+            asked, once per kind of listing page, which links are the items to keep,
+            which link is the next page, which control loads more, and which links
+            lead to more of the list; the crawl then follows that plan without it.
+            ``output_schema`` is not used. ``None`` (the default) follows every
+            link.
+        max_load_more (int): Clicks on a listing page's "load more" control, at
+            most, when a navigator found one.
+        listing_pages (Optional[Tuple[int, int]]): With a navigator, keep only the
+            items on these pages of the start listing, first and last included:
+            ``(10, 15)``. Pages are counted along the next-page link and "load more"
+            clicks (each click is a page); the listing's sub-sections are not
+            followed. ``None`` (the default) keeps every page's items.
         concurrency (int): Number of concurrent workers/pages.
-        max_retries (int): Number of retries for failed requests/actions.
+        max_retries (int): Attempts, in all, at loading a page, each with twice
+            the previous one's time, and at a GenAI call.
         request_timeout (int): Timeout for requests in seconds.
         retry_delay (int): Delay between retries in seconds.
         proxies (Optional[List[ProxySettings]]): Proxies to use. A single proxy
@@ -99,7 +131,7 @@ class Settings:
     sitemap: SitemapSettings = field(default_factory=SitemapSettings)
 
     link_extraction_strategy: Literal["shallow", "deep"] = "deep"
-    link_extraction_limit: int = 50
+    link_extraction_limit: Optional[int] = None
 
     include_link_patterns: Optional[List[str]] = None
     exclude_link_patterns: Optional[List[str]] = None
@@ -107,8 +139,13 @@ class Settings:
     scraping_strategy: Literal["heuristic", "genai", "markdownify"] = "heuristic"
     scraping_output_format: Literal["markdown", "json"] = "json"
     exclude_selectors: Optional[List[str]] = None
+    strip_links: bool = False
+    keep_html: bool = False
 
     genai: Optional[LLMSettings] = None
+    navigator: Optional[LLMSettings] = None
+    max_load_more: int = 20
+    listing_pages: Optional[Tuple[int, int]] = None
 
     concurrency: int = 10
     max_retries: int = 2
@@ -128,6 +165,10 @@ class Settings:
 
     def __post_init__(self):
         """Validates settings after initialization."""
+        if self.link_extraction_limit is None:
+            self.link_extraction_limit = (
+                NO_LIMIT if self.listing_pages else DEFAULT_LINK_LIMIT
+            )
         if self.link_extraction_strategy not in _LINK_EXTRACTION_STRATEGIES:
             raise ValueError(
                 "link_extraction_strategy must be one of "
@@ -153,6 +194,14 @@ class Settings:
                 f"logging_level must be one of {_LOGGING_LEVELS} or None, "
                 f"got {self.logging_level!r}"
             )
+
+        if self.listing_pages is not None:
+            first, last = self.listing_pages
+            if not 1 <= first <= last:
+                raise ValueError(
+                    "listing_pages must be (first, last) with 1 <= first <= last, "
+                    f"got {self.listing_pages!r}"
+                )
 
         if self.concurrency < 1:
             raise ValueError(f"concurrency must be >= 1, got {self.concurrency}")

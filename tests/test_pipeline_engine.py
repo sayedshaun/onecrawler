@@ -90,6 +90,8 @@ class TestPipeline:
         self.mock_settings.exclude_link_patterns = None
         self.mock_settings.scraping_strategy = "heuristic"
         self.mock_settings.genai = None
+        self.mock_settings.navigator = None
+        self.mock_settings.listing_pages = None
         self.mock_settings.max_retries = 2
         self.mock_settings.human_behavior_settings = (
             self.simulation_settings_module.HumanBehaviorSettings()
@@ -188,6 +190,7 @@ class TestPipeline:
                 timeout=self.mock_settings.genai.timeout,
                 think=self.mock_settings.genai.think,
                 exclude_selectors=self.mock_settings.exclude_selectors,
+                strip_links=self.mock_settings.strip_links,
                 browser=mock_chrome_instance,
             )
             mock_strategy_instance.initialize.assert_called_once()

@@ -26,7 +26,7 @@ class FakeLLM:
         self.calls = []
         FakeLLM.instances.append(self)
 
-    async def generate(self, prompt, schema=None):
+    async def generate(self, prompt, schema=None, system=None):
         self.calls.append((prompt, schema))
         return {"prompt": prompt, "schema": schema}
 

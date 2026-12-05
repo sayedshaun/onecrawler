@@ -1,11 +1,14 @@
-"""The ``onecrawler`` command: crawl, links, sitemap, scrape and install-browser."""
+"""The ``onecrawler`` commands: crawl, links, sitemap, scrape and install-browser.
+
+``extract`` lives in its own module.
+"""
 
 import subprocess
 import sys
 from contextlib import aclosing
 from enum import Enum
 from pathlib import Path
-from typing import Annotated, AsyncIterator, Callable, List, Optional
+from typing import Annotated, AsyncIterator, Callable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import typer
@@ -13,6 +16,8 @@ import typer
 from ..crawler import Crawler, LinkExtractor, Scraper
 from ..crawler.map.sitemap import SiteMap
 from ..settings import BrowserSettings, Settings
+from ..settings.crawler import NO_LIMIT
+from ..settings.genai import LLMSettings
 from ..settings.sitemap import SitemapSettings
 from ..version import __version__
 from .display import (
@@ -51,6 +56,12 @@ class Extractor(str, Enum):
     markdownify = "markdownify"
 
 
+class Provider(str, Enum):
+    openai = "openai"
+    google = "google"
+    ollama = "ollama"
+
+
 class Format(str, Enum):
     json = "json"
     markdown = "markdown"
@@ -74,6 +85,7 @@ _FILTER = "Filtering"
 _EXTRACT = "Extraction"
 _OUTPUT = "Output"
 _BROWSER = "Browser"
+_NAVIGATE = "AI navigation"
 
 Url = Annotated[
     str, typer.Argument(callback=_http_url, help="Start URL (http:// or https://).")
@@ -86,6 +98,17 @@ Limit = Annotated[
         min=1,
         help="Maximum number of results.",
         rich_help_panel=_CRAWL,
+    ),
+]
+CrawlLimit = Annotated[
+    Optional[int],
+    typer.Option(
+        "--limit",
+        "-n",
+        min=1,
+        help="Maximum number of results. Default 50, or none with --pages.",
+        rich_help_panel=_CRAWL,
+        show_default=False,
     ),
 ]
 Concurrency = Annotated[
@@ -157,6 +180,15 @@ ExcludeSelector = Annotated[
         rich_help_panel=_EXTRACT,
     ),
 ]
+StripLinks = Annotated[
+    bool,
+    typer.Option(
+        "--strip-links",
+        help="Leave link URLs (keeping their text) and images out of the content; "
+        "markdownify also drops menus and other page chrome.",
+        rich_help_panel=_EXTRACT,
+    ),
+]
 Output = Annotated[
     Optional[Path],
     typer.Option(
@@ -165,6 +197,15 @@ Output = Annotated[
         dir_okay=False,
         help="Write results to this file: [b].json[/b] for one array, anything "
         "else for one result per line.",
+        rich_help_panel=_OUTPUT,
+    ),
+]
+KeepHtml = Annotated[
+    bool,
+    typer.Option(
+        "--html",
+        help="Keep each page's rendered HTML in its result, for [b]onecrawler "
+        "extract[/b] to read later.",
         rich_help_panel=_OUTPUT,
     ),
 ]
@@ -214,6 +255,88 @@ Timeout = Annotated[
         rich_help_panel=_BROWSER,
     ),
 ]
+
+NavigateWith = Annotated[
+    Optional[str],
+    typer.Option(
+        "--ai-model",
+        metavar="MODEL",
+        help="Let this model plan the crawl: once per kind of listing page it "
+        "names the item links, the next page, the [b]load more[/b] control and "
+        "the links to more of the list; every other page costs no model call.",
+        rich_help_panel=_NAVIGATE,
+        show_default=False,
+    ),
+]
+NavigateBaseUrl = Annotated[
+    Optional[str],
+    typer.Option(
+        "--ai-base-url",
+        help="The OpenAI-compatible API to call, if not OpenAI's own.",
+        rich_help_panel=_NAVIGATE,
+        show_default=False,
+    ),
+]
+NavigateApiKey = Annotated[
+    Optional[str],
+    typer.Option(
+        "--ai-api-key",
+        envvar="ONECRAWLER_API_KEY",
+        help="The provider's API key; not needed for a local server.",
+        rich_help_panel=_NAVIGATE,
+        show_default=False,
+    ),
+]
+LoadMore = Annotated[
+    int,
+    typer.Option(
+        "--load-more",
+        min=0,
+        metavar="CLICKS",
+        help="Clicks, at most, on a listing page's [b]load more[/b] control.",
+        rich_help_panel=_NAVIGATE,
+    ),
+]
+
+
+def _page_range(value: Optional[str]) -> Optional[Tuple[int, int]]:
+    if value is None:
+        return None
+    first, _, last = value.partition("-")
+    try:
+        pages = (int(first), int(last or first))
+    except ValueError:
+        raise typer.BadParameter("give pages as FIRST-LAST, e.g. 10-15") from None
+    if not 1 <= pages[0] <= pages[1]:
+        raise typer.BadParameter("pages count from 1, first before last: e.g. 10-15")
+    return pages
+
+
+Pages = Annotated[
+    Optional[str],
+    typer.Option(
+        "--pages",
+        metavar="FIRST-LAST",
+        help="With --ai-model, keep only the stories on these pages of the list, "
+        "e.g. 10-15; each [b]load more[/b] click counts as a page.",
+        rich_help_panel=_NAVIGATE,
+        show_default=False,
+    ),
+]
+
+
+def _navigator(
+    model: Optional[str], base_url: Optional[str], api_key: Optional[str]
+) -> Optional[LLMSettings]:
+    if model is None:
+        return None
+    return LLMSettings(
+        provider="openai",
+        model_name=model,
+        base_url=base_url,
+        api_key=api_key,
+        provider_kwargs={"temperature": 0},
+    )
 
 
 def _version(value: bool) -> None:
@@ -307,10 +430,18 @@ def _finish(
         )
 
 
-@app.command()
+# Examples sit in the epilog: the docstring formatter would break their URLs apart.
+_CRAWL_EXAMPLES = (
+    "[dim]onecrawler crawl https://example.com -n 20 -o pages.jsonl\n\n"
+    "onecrawler crawl https://example.com/news --ai-model gpt-4o-mini --pages 2-5"
+    "[/dim]"
+)
+
+
+@app.command(epilog=_CRAWL_EXAMPLES)
 def crawl(
     url: Url,
-    limit: Limit = 50,
+    limit: CrawlLimit = None,
     concurrency: Concurrency = 10,
     strategy: LinkStrategy = Strategy.deep,
     include: Include = None,
@@ -318,17 +449,21 @@ def crawl(
     extractor: ExtractWith = Extractor.heuristic,
     output_format: OutputFormat = Format.json,
     exclude_selector: ExcludeSelector = None,
+    strip_links: StripLinks = False,
     output: Output = None,
+    keep_html: KeepHtml = False,
     json_output: JsonOutput = False,
     verbose: Verbose = 0,
     quiet: Quiet = False,
     show_browser: ShowBrowser = False,
     timeout: Timeout = 30,
+    ai_model: NavigateWith = None,
+    ai_base_url: NavigateBaseUrl = None,
+    ai_api_key: NavigateApiKey = None,
+    load_more: LoadMore = 20,
+    pages: Pages = None,
 ) -> None:
-    """Crawl a site from URL and extract the content of each page.
-
-    [dim]onecrawler crawl https://example.com -n 20 -o pages.jsonl[/dim]
-    """
+    """Crawl a site from URL and extract the content of each page."""
     settings = _settings(
         verbose,
         quiet,
@@ -342,13 +477,20 @@ def crawl(
         scraping_strategy=extractor.value,
         scraping_output_format=output_format.value,
         exclude_selectors=exclude_selector,
+        strip_links=strip_links,
+        keep_html=keep_html,
+        navigator=_navigator(ai_model, ai_base_url, ai_api_key),
+        max_load_more=load_more,
+        listing_pages=_page_range(pages),
     )
     sink = _destination(output, json_output)
     display = _display(sink, quiet, verbose)
 
     async def go() -> None:
         try:
-            with display.track(f"Crawling {urlparse(url).netloc}", total=limit):
+            cap = settings.link_extraction_limit
+            total = None if cap >= NO_LIMIT else cap
+            with display.track(f"Crawling {urlparse(url).netloc}", total=total):
                 async with Crawler(settings) as crawler:
                     await _emit(
                         crawler.stream(url),
@@ -478,7 +620,9 @@ def scrape(
     extractor: ExtractWith = Extractor.heuristic,
     output_format: OutputFormat = Format.json,
     exclude_selector: ExcludeSelector = None,
+    strip_links: StripLinks = False,
     output: Output = None,
+    keep_html: KeepHtml = False,
     json_output: JsonOutput = False,
     verbose: Verbose = 0,
     quiet: Quiet = False,
@@ -498,6 +642,8 @@ def scrape(
         scraping_strategy=extractor.value,
         scraping_output_format=output_format.value,
         exclude_selectors=exclude_selector,
+        strip_links=strip_links,
+        keep_html=keep_html,
     )
     sink = _destination(output, json_output)
     display = _display(sink, quiet, verbose)

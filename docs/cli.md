@@ -25,6 +25,7 @@ on your `PATH`.
 | `links URL` | Lists a site's links without extracting content | yes |
 | `scrape URL...` | Extracts the given pages only, following no links | yes |
 | `sitemap URL` | Lists URLs from `robots.txt` and the XML sitemaps | no |
+| `extract FILE` | Extracts structured data from saved pages with a model | no |
 | `install-browser` | Downloads the Chromium build OneCrawler drives | no |
 
 Run `onecrawler COMMAND --help` for every option of a command.
@@ -59,7 +60,7 @@ onecrawler scrape $(cat urls.txt) -x markdownify -o pages.json
 
 | Option | Commands | Maps to | Default |
 |--------|----------|---------|---------|
-| `-n`, `--limit` | crawl, links, sitemap | `link_extraction_limit` (sitemap: `sitemap.max_pages`) | 50 (sitemap: 500) |
+| `-n`, `--limit` | crawl, links, sitemap | `link_extraction_limit` (sitemap: `sitemap.max_pages`) | 50; none for crawl with `--pages` (sitemap: 500) |
 | `-c`, `--concurrency` | crawl, links, scrape | `concurrency` | 10 |
 | `-s`, `--strategy deep\|shallow` | crawl, links | `link_extraction_strategy` | `deep` |
 | `-i`, `--include PATTERN` | crawl, links | `include_link_patterns` | none |
@@ -67,8 +68,14 @@ onecrawler scrape $(cat urls.txt) -x markdownify -o pages.json
 | `-x`, `--extractor heuristic\|markdownify` | crawl, scrape | `scraping_strategy` | `heuristic` |
 | `-f`, `--format json\|markdown` | crawl, scrape | `scraping_output_format` | `json` |
 | `--exclude-selector CSS` | crawl, scrape | `exclude_selectors` | none |
+| `--strip-links` | crawl, scrape | `strip_links` | off |
 | `-t`, `--timeout SECONDS` | crawl, links, scrape | `browser_settings.timeout` | 30 |
 | `--show-browser` | crawl, links, scrape | `browser_settings.headless = False` | off |
+| `--html` | crawl, scrape | `keep_html` | off |
+| `--ai-model MODEL` | crawl | `navigator` | none: follow every link |
+| `--ai-base-url`, `--ai-api-key` | crawl | `navigator` | OpenAI's API |
+| `--load-more CLICKS` | crawl | `max_load_more` | 20 |
+| `--pages FIRST-LAST` | crawl | `listing_pages` | every page |
 | `-o`, `--output FILE` | all but install-browser | | stdout |
 | `--json` | all but install-browser | | off |
 | `-v` | all but install-browser | | latest results only |
@@ -79,7 +86,111 @@ onecrawler scrape $(cat urls.txt) -x markdownify -o pages.json
 be given more than once.
 
 !!! note "Library-first, CLI for the common case"
-    Proxies, GenAI extraction and human-behavior simulation need the Python API.
+    Proxies and human-behavior simulation need the Python API.
+
+## Crawling a Section with a Model
+
+Without a model, a crawl follows every same-site link: menus, sidebars and "most
+read" boxes lead it out of the section you started in. With `--ai-model`, a model
+plans the crawl instead:
+
+```bash
+onecrawler crawl https://example.com/politics -n 200 --ai-model gpt-4o-mini -o pages.jsonl
+```
+
+For each kind of listing page (a section front, its page 2, a sub-section), the model
+reads the page once and names, as XPath:
+
+- the links to the list's **items**, which are kept;
+- the **next page** of the list;
+- the **load more** control, which is clicked until it brings no new items;
+- **links to more of the list**: its sub-sections and archive.
+
+Each answer is checked on the live page before it is used: the items must be links on
+the site, the next page must be one, and "load more" is clicked once and must add
+items. A part that fails is sent back to the model once, then dropped. Pages of the
+same layout share the plan, and the item pages themselves are kept with no model
+call, so a crawl of hundreds of pages costs a handful of calls. If no plan checks out
+on the start page, the crawl falls back to following every link.
+
+To keep only some pages of the list, give `--pages`:
+
+```bash
+onecrawler crawl https://example.com/politics --ai-model gpt-4o-mini --pages 10-15
+```
+
+Pages are counted from the URL you start at, along its next-page link; on a list that
+grows with "load more", each click counts as a page. When the next page's URL carries
+its number (`/page/2`, `?page=2`), the crawl goes straight to page 10's URL. Otherwise
+pages 1 to 9 are opened to reach it, and their stories are not kept; a "load more" list
+is clicked through. The list's sub-sections are not followed. With `--pages`, there is
+no limit on the pages kept unless you give `-n`.
+
+`--include` and `--exclude` filter the items kept, not the listing pages that lead
+to them. The model is called through an OpenAI-compatible API: OpenAI's own, or
+any server that offers one:
+
+```bash
+onecrawler crawl https://example.com/politics --ai-model my-model \
+    --ai-base-url http://localhost:8080/v1 -c 1
+```
+
+The key is read from `--ai-api-key` or `ONECRAWLER_API_KEY`; a server that needs
+none takes none. How well the plan fits
+depends on the model: a small one may miss part of a list's layout.
+
+## Structured Data with a Model
+
+Crawl first, with no model, and keep each page's HTML; then run a model over the
+saved pages:
+
+```bash
+onecrawler crawl https://example.com/news -n 50 --html -o pages.jsonl
+onecrawler extract pages.jsonl --schema schema.py:Section -m gpt-4o-mini -o stories.jsonl
+```
+
+`--schema` names a pydantic model in a Python file (or an importable module):
+
+```python
+# schema.py
+from pydantic import BaseModel
+
+class Story(BaseModel):
+    title: str
+    link: str | None = None
+
+class Section(BaseModel):
+    stories: list[Story]
+```
+
+Each page gives one line: `{"url": ..., "result": {...}}`, or `{"url": ..., "error":
+...}` for a page the model failed on, so no page goes missing without a reason. A
+crawl that ran without `--html` works too; the model then reads the page's text.
+
+The crawl stays as fast as without a model, and saved pages can be extracted again,
+with a better model or another schema, without crawling the site again.
+
+| Option | Meaning | Default |
+|--------|---------|---------|
+| `--schema FILE.py:CLASS` | The pydantic model to extract | required |
+| `-m`, `--model` | Model name | required |
+| `-p`, `--provider` | `openai`, `google` or `ollama` | `openai` |
+| `--base-url` | Your own server: llama.cpp, vLLM or another OpenAI-compatible one, or Ollama | |
+| `--api-key` | The provider's key; also read from `ONECRAWLER_API_KEY` | |
+| `--temperature` | `0` for the same answer every run | the model's |
+| `-t`, `--timeout` | Seconds to wait for one reply | the provider's |
+| `-c`, `--concurrency` | Pages sent to the model at once; `1` for a local server with one slot | 2 |
+| `--retries` | Model calls per page before it counts as failed | 2 |
+
+A local model, keyless:
+
+```bash
+onecrawler extract pages.jsonl --schema schema.py:Section -m my-model \
+    --base-url http://localhost:8080/v1 -c 1 --temperature 0
+```
+
+It exits with 1 when no page could be extracted, or when the provider refuses the key,
+model or URL; some pages failing is a warning.
 
 ## Exit Status
 

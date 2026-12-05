@@ -4,13 +4,17 @@ from typing import TYPE_CHECKING, Any, List, Optional
 
 import html_to_markdown as htm
 
+from ..links import WITHOUT_LINKS
+from .calls import LLMConfigurationError, ask
 from .model import ModelManager
-from .prompt import STRUCTURED_PROMPT
+from .prompt import HIDDEN_SELECTORS, PAGE_PROMPT, SYSTEM_PROMPT
 
 if TYPE_CHECKING:
     from ....browser import GoogleChrome
 
 logger = logging.getLogger(__name__)
+
+__all__ = ["LLMConfigurationError", "LLMStrategy"]
 
 
 class LLMStrategy:
@@ -27,6 +31,9 @@ class LLMStrategy:
 
     Pass ``exclude_selectors`` (e.g. ``["nav", "footer", ".cookie-banner"]``)
     to deterministically strip known chrome before conversion, at no LLM cost.
+    Pass ``strip_links=True`` to drop link URLs, images and page chrome (menus,
+    share buttons, "more stories" boxes) on any site, for a schema that wants a
+    page's text rather than its links: what the model reads shrinks several-fold.
     """
 
     def __init__(
@@ -42,6 +49,7 @@ class LLMStrategy:
         browser: Optional["GoogleChrome"] = None,
         think: bool = False,
         exclude_selectors: Optional[List[str]] = None,
+        strip_links: bool = False,
     ):
         self.browser = browser
         self.max_retries = max_retries
@@ -58,7 +66,8 @@ class LLMStrategy:
         self._conversion_options = htm.ConversionOptions(
             heading_style="atx",
             bullets="-",
-            exclude_selectors=list(exclude_selectors or []),
+            exclude_selectors=HIDDEN_SELECTORS + list(exclude_selectors or []),
+            **(WITHOUT_LINKS if strip_links else {}),
         )
 
     async def initialize(self) -> None:
@@ -88,6 +97,19 @@ class LLMStrategy:
             if attempt < self.max_retries - 1:
                 logger.debug("LLMStrategy.extract: retrying %s", url)
 
+        return None
+
+    async def extract_markdown(self, markdown: str) -> Optional[Any]:
+        """Extracts from a page already converted to text or Markdown, as a crawl saves
+        it, retrying like ``extract``."""
+        if self.llm.schema is None:
+            logger.warning("LLMStrategy.extract_markdown: schema is missing")
+            return None
+
+        for _ in range(max(self.max_retries, 1)):
+            response = await self._structured_output(markdown)
+            if response is not None:
+                return response
         return None
 
     async def _fetch_html(self, url: str) -> Optional[str]:
@@ -138,7 +160,9 @@ class LLMStrategy:
         return "\n".join(line.rstrip() for line in markdown.splitlines())
 
     def _build_prompt(self, markdown: str) -> str:
-        return STRUCTURED_PROMPT.format(markdown=markdown)
+        # A literal closing tag in the page would end the fence early and leave the
+        # rest of the page outside it.
+        return PAGE_PROMPT.format(markdown=markdown.replace("</page>", "</ page>"))
 
     async def _structured_output(self, markdown: Optional[str]) -> Optional[Any]:
         if not markdown:
@@ -148,16 +172,13 @@ class LLMStrategy:
         schema = self.llm.schema
         prompt = self._build_prompt(markdown)
 
-        try:
-            response = await self.llm.generate(prompt, schema=schema)
-            with contextlib.suppress(Exception):
-                response = schema.model_validate(response)
-            return response
-        except Exception as exc:
-            logger.error(
-                "LLMStrategy._structured_output failed: %s", exc, exc_info=True
-            )
+        response = await ask(self.llm, prompt, schema, SYSTEM_PROMPT)
+        if response is None:
             return None
+
+        with contextlib.suppress(Exception):
+            response = schema.model_validate(response)
+        return response
 
     async def close(self) -> None:
         await self.llm.close()

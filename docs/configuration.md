@@ -30,14 +30,19 @@ settings = Settings(
 | Field | Default | Use it for |
 | --- | --- | --- |
 | `link_extraction_strategy` | `"deep"` | Browser link discovery mode: `deep` or `shallow` |
-| `link_extraction_limit` | `50` | Hard cap on collected links |
+| `link_extraction_limit` | `None` | Hard cap on collected pages. `None` means 50, or no cap when `listing_pages` is set |
 | `include_link_patterns` | `None` | Allow-list URL paths such as `["/news/*"]` |
 | `exclude_link_patterns` | `None` | Deny-list URL paths such as `["/admin/*"]` |
 | `scraping_strategy` | `"heuristic"` | `heuristic`, `genai`, or `markdownify` extraction |
 | `scraping_output_format` | `"json"` | `markdown` or `json` (ignored by `markdownify`, which always returns markdown) |
 | `exclude_selectors` | `None` | CSS selectors (e.g. `["nav", "footer"]`) to strip before HTML-to-Markdown conversion; used by `markdownify` and `genai` |
+| `strip_links` | `False` | Leave link URLs (keeping their text) and images out of results, with any `scraping_strategy`; `genai` and `markdownify` also drop page chrome such as menus and share buttons. Cuts what a `genai` model reads several-fold. The `navigator` still reads every link |
+| `navigator` | `None` | An `LLMSettings` model that plans the crawl: once per kind of listing page it names the item links to keep, the next page, the "load more" control and the links to more of the list. `None` follows every link |
+| `listing_pages` | `None` | With `navigator`, keep only the items on these pages of the start listing, e.g. `(10, 15)`; each "load more" click counts as a page |
+| `max_load_more` | `20` | Clicks, at most, on a listing page's "load more" control when `navigator` is set |
+| `keep_html` | `False` | Add each page's rendered HTML to its result under `"html"`, for `Extractor` to read later |
 | `concurrency` | `10` | Number of async workers |
-| `max_retries` | `2` | Retry attempts for transient failures |
+| `max_retries` | `2` | Attempts, in all, at loading a page (each one with twice the previous one's time) and at a GenAI call |
 | `request_timeout` | `10` | Per-request timeout in seconds |
 | `retry_delay` | `1` | Base delay between retries |
 | `logging_level` | `None` | Log level (e.g. `"INFO"`); `None` leaves logging unconfigured |
@@ -133,7 +138,8 @@ settings = Settings(
 
 Passing `human_behavior_settings` adds delay, scroll, and mouse-move simulation
 during deep browser link extraction. Leaving it as `None` (the default) disables
-simulation.
+simulation. With `navigator` and `listing_pages`, listing pages are not scrolled:
+scrolling an infinite list would load its later pages into the first.
 
 ```python
 from onecrawler import Settings, HumanBehaviorSettings
@@ -185,7 +191,6 @@ settings = Settings(
         output_schema=Product,  # Pydantic model for structured output
     ),
     concurrency=2,  # Lower concurrency recommended for GenAI
-    request_timeout=30,  # Increase timeout for model responses
 )
 ```
 
@@ -237,7 +242,8 @@ genai=LLMSettings(
 ### Usage Tips
 
 - **Lower concurrency**: GenAI calls are slower and more expensive. Use `concurrency=1-3`.
-- **Increase timeout**: Model responses can take 10-30+ seconds. Use `request_timeout=30+`.
+- **Model timeout**: Model responses can take 10-30+ seconds. They are bounded by `LLMSettings.timeout`, not by `request_timeout`, which covers loading the page.
+- **Deterministic output**: Pass `provider_kwargs={"temperature": 0}` for the same answer on every run (not for OpenAI reasoning models, which reject it).
 - **Structured schemas**: Define clear Pydantic models for reliable extraction.
 - **Error handling**: GenAI calls may fail due to rate limits or model errors.
 
@@ -280,6 +286,37 @@ settings = Settings(
 | `include_link_patterns` | Strongly recommended | Scope crawling to relevant sections |
 | `concurrency` | `3-8` | Browser workers for link discovery |
 | `human_behavior_settings` | `None` (off) or a `HumanBehaviorSettings` | Simulate human browsing (delays, scrolls, mouse); presence enables it |
+| `navigator` | An `LLMSettings` | Keep to one section's items, through its next pages and "load more" |
+
+### AI Navigation
+
+With `navigator` set, a model plans the crawl instead of the crawler following every
+link. It is asked once per kind of listing page (pages sharing a URL shape, such as
+`/politics` and `/sports?page=2`) which links are the items, which is the next page,
+which control loads more, and which links lead to more of the list. Each answer is
+checked on the live page, including one real click on "load more"; a part that fails
+is sent back once, then dropped. Item pages are kept with no model call. If no plan
+checks out on the start page, the crawl follows every link as usual.
+
+```python
+from onecrawler import Crawler, LLMSettings, Settings
+
+settings = Settings(
+    link_extraction_limit=200,
+    navigator=LLMSettings(
+        provider="openai",
+        model_name="gpt-4o-mini",
+        provider_kwargs={"temperature": 0},
+    ),
+    max_load_more=20,
+)
+
+async with Crawler(settings) as crawler:
+    pages = await crawler.run("https://example.com/politics")
+```
+
+`include_link_patterns` and `exclude_link_patterns` then filter the items kept, not
+the listing pages that lead to them. `output_schema` is not used.
 
 ### Content Filtering
 
@@ -370,7 +407,7 @@ Good starting profiles:
 | Small docs site | `concurrency=5`, `link_extraction_limit=100` |
 | News section sitemap | `concurrency=10`, `link_extraction_limit=500`, path filter |
 | JavaScript-heavy site | `concurrency=3`, browser extraction, longer timeout |
-| GenAI extraction | `concurrency=2`, `request_timeout=30`, schema required |
+| GenAI extraction | `concurrency=2`, schema required |
 
 ## Caveats
 

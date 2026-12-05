@@ -121,6 +121,59 @@ class TestCrawl:
 
         assert result.exit_code == 2
 
+    @pytest.mark.parametrize("command", ["crawl", "scrape"])
+    def test_html_keeps_each_pages_html(self, command):
+        invoke(command, "https://example.com", "--html")
+
+        assert FakeEngine.seen_settings.keep_html is True
+
+    @pytest.mark.parametrize("command", ["crawl", "scrape"])
+    def test_strip_links_leaves_links_out(self, command):
+        invoke(command, "https://example.com", "--strip-links")
+
+        assert FakeEngine.seen_settings.strip_links is True
+
+    def test_ai_model_plans_the_crawl(self, monkeypatch):
+        monkeypatch.delenv("ONECRAWLER_API_KEY", raising=False)
+        invoke(
+            "crawl",
+            "https://example.com",
+            "--ai-model",
+            "gemma",
+            "--ai-base-url",
+            "http://localhost:8080/v1",
+            "--load-more",
+            "5",
+        )
+
+        settings = FakeEngine.seen_settings
+        assert settings.navigator.model_name == "gemma"
+        assert settings.navigator.base_url == "http://localhost:8080/v1"
+        assert settings.navigator.provider_kwargs == {"temperature": 0}
+        assert settings.max_load_more == 5
+
+    def test_pages_takes_a_range(self):
+        invoke("crawl", "https://example.com", "--ai-model", "m", "--pages", "10-15")
+
+        assert FakeEngine.seen_settings.listing_pages == (10, 15)
+        assert FakeEngine.seen_settings.link_extraction_limit > 1_000_000
+
+    def test_crawl_collects_50_pages_by_default(self):
+        invoke("crawl", "https://example.com")
+
+        assert FakeEngine.seen_settings.link_extraction_limit == 50
+
+    @pytest.mark.parametrize("pages", ["15-10", "0-3", "ten"])
+    def test_pages_rejects_a_bad_range(self, pages):
+        result = invoke("crawl", "https://example.com", "--pages", pages)
+
+        assert result.exit_code == 2
+
+    def test_without_ai_model_every_link_is_followed(self):
+        invoke("crawl", "https://example.com")
+
+        assert FakeEngine.seen_settings.navigator is None
+
     def test_no_pages_is_a_failure(self):
         """An unreachable seed only logs a warning; a script must not read the empty
         result as success."""

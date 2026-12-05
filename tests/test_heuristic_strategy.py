@@ -83,3 +83,22 @@ async def test_extract_without_html_falls_back_to_fetch(monkeypatch):
     assert result == "cleaned"
     browser.new_page.assert_awaited_once()
     assert page.goto_calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("strip_links", [False, True])
+async def test_strip_links_leaves_links_out(monkeypatch, strip_links):
+    captured = {}
+
+    def fake_extract(html, **kwargs):
+        captured.update(kwargs)
+        return "cleaned text"
+
+    monkeypatch.setattr(script_module.trafilatura, "extract", fake_extract)
+    settings = _make_settings()
+    settings.strip_links = strip_links
+    strategy = script_module.HeuristicStrategy(settings)
+
+    await strategy.extract("https://x/a", html="<html>BODY</html>")
+
+    assert captured["include_links"] is not strip_links

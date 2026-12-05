@@ -4,6 +4,8 @@ from typing import Any, Optional
 
 import html_to_markdown as htm
 
+from ..links import WITHOUT_LINKS
+
 from ...navigation import goto
 
 logger = logging.getLogger(__name__)
@@ -19,7 +21,8 @@ class MarkdownifyStrategy:
     rendered page, so it works on the non-article pages (product pages, docs,
     dashboards, listings) where article-biased extraction yields nothing.
 
-    Set ``settings.exclude_selectors`` (e.g. ``["nav", "footer",
+    Set ``settings.strip_links`` to drop link URLs, images and page chrome on any
+    site, or ``settings.exclude_selectors`` (e.g. ``["nav", "footer",
     ".cookie-banner"]``) to deterministically strip known chrome before
     conversion, at no LLM cost.
 
@@ -35,6 +38,9 @@ class MarkdownifyStrategy:
             heading_style="atx",
             bullets="-",
             exclude_selectors=list(getattr(settings, "exclude_selectors", None) or []),
+            **(
+                WITHOUT_LINKS if getattr(settings, "strip_links", False) is True else {}
+            ),
         )
 
     async def extract(self, url: str, html: Optional[str] = None) -> Optional[Any]:
