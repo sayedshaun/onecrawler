@@ -9,6 +9,7 @@ the model once; a part that still fails is dropped, so the rest of the plan can 
 """
 
 import asyncio
+import contextlib
 import logging
 import re
 from collections import Counter, defaultdict
@@ -239,6 +240,10 @@ async def _check_load_more(
         max_clicks=1,
         wanted=len(found.items) + 1,
     )
+    if clicked.clicks and not clicked.left_page:
+        # The click loaded page 2 into this page; page numbers count from page 1.
+        with contextlib.suppress(Exception):
+            await page.goto(url)
     if clicked.left_page:
         return [
             f"load_more {plan.load_more!r} {_LEFT_PAGE} for {clicked.left_page}; a "

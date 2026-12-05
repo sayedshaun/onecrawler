@@ -181,6 +181,7 @@ class FakePage:
 
     def __init__(self, html, url=LIST, on_click=lambda page: None):
         self.html, self.url, self.on_click, self.clicks = html, url, on_click, 0
+        self.served = html
         self.visited = []
 
     async def content(self):
@@ -193,8 +194,9 @@ class FakePage:
         pass
 
     async def goto(self, url):
+        # A fresh load: what clicks added is gone.
         self.visited.append(url)
-        self.url = url
+        self.url, self.html = url, self.served
 
 
 def loads_five_more(limit: int = 15):
@@ -631,3 +633,14 @@ class TestLoadMoreBatches:
 
         assert [len(batch) for batch in result.batches] == [5, 5, 5]
 
+    async def test_checking_a_new_plan_does_not_count_its_click_as_page_one(self):
+        """The check clicks "load more" once; the page is loaded again after, so page 1
+        is what the site serves, not pages 1 and 2."""
+        navigator = _navigator(GOOD)
+
+        visit = await navigator.visit(
+            FakePage(listing(), on_click=loads_five_more()), LIST, same_site, 100
+        )
+
+        assert [len(batch) for batch in visit.batches] == [5, 5, 5]
+        assert visit.batches[0][0] == f"{SITE}/politics/1"
