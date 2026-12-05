@@ -69,6 +69,7 @@ async with Scraper(settings) as scraper_engine:
 | Recursive discovery through navigation | Deep `LinkExtractor` | Follows internal links until your configured limit |
 | Bulk article or page text extraction | Heuristic `Scraper` | Deterministic and avoids model cost |
 | Non-article pages (product, docs, dashboards) | `markdownify` `Scraper` | Never returns empty; heuristic extraction is article-biased |
+| Every item of one section, through "next" and "load more" | `navigator` / `--ai-model` | A model plans each kind of listing page once; the rest of the crawl needs no model |
 | Typed fields or semantic normalization | GenAI extraction | Produces schema-shaped output for downstream systems |
 
 ---
@@ -137,6 +138,9 @@ onecrawler crawl https://example.com -n 20                    # watch it in the 
 onecrawler crawl https://example.com -n 20 -o pages.jsonl     # save the pages
 onecrawler links https://example.com -i '/blog/*' > urls.txt  # list links only
 onecrawler sitemap https://example.com                        # URLs from sitemaps, no browser
+
+# Let a model plan the crawl of one section: items, next page, "load more"
+onecrawler crawl https://example.com/politics -n 200 --ai-model gpt-4o-mini
 
 # Structured data with a model, after the crawl
 onecrawler crawl https://example.com -n 20 --html -o pages.jsonl

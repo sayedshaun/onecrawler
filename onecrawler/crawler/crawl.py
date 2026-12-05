@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import logging
+import sys
 from typing import Any, AsyncGenerator, Callable, List, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -8,7 +9,7 @@ from pydantic import BaseModel
 
 from ..browser import GoogleChrome
 from ..settings.browser import BrowserSettings
-from ..settings.crawler import ScrapingStrategy
+from ..settings.crawler import NO_LIMIT, ScrapingStrategy
 from ..settings.simulation import HumanBehaviorSettings
 from ..utils.progress import make_progress_bar
 from .base import BaseEngine
@@ -19,9 +20,11 @@ from .link.helper import (
     wildcard_link_match,
 )
 from .navigation import goto
+from .navigator import NavigationPlan, Navigator, page_url
 from .pool import BrowserPool, BrowserPoolExhausted
 from .scheduler import BFScheduler
 from .scraper.genai.executor import LLMConfigurationError, LLMStrategy
+from .scraper.genai.model import ModelManager
 from .scraper.heuristic.script import HeuristicStrategy
 from .scraper.markdown.script import MarkdownifyStrategy
 from .spider import LinkSpider, redirected_origin
@@ -64,10 +67,14 @@ class CrawlerRuntime:
         streaming: bool = False,
         content_filter: Optional[Callable[[dict], bool]] = None,
         keep_html: bool = False,
+        navigator: Optional[Navigator] = None,
+        listing_pages: Optional[Tuple[int, int]] = None,
         wait_until: Optional[str] = None,
         timeout: Optional[int] = None,
         settle_delay: int = 0,
         show_progress: bool = True,
+        max_retries: int = 1,
+        retry_delay: float = 0,
         *args,
         **kwargs,
     ):
@@ -101,12 +108,22 @@ class CrawlerRuntime:
         self.timeout = timeout or browser_settings.timeout
         self.settle_delay = settle_delay
         self.show_progress = show_progress
+        self.max_retries = max(max_retries, 1)
+        self.retry_delay = retry_delay
 
         self._active_workers = 0
         self._active_lock = asyncio.Lock()
 
         self.content_filter = content_filter
         self.keep_html = keep_html
+        self.navigator = navigator
+        # With a navigator: keep items only from these pages of the start listing,
+        # counted along its next-page links and "load more" clicks.
+        self.listing_pages = listing_pages
+        self._page_numbers: dict[str, int] = {}
+        # What a queued URL is, under a navigator: "item" pages are kept as they
+        # are, "listing" pages are planned. The start page has no role.
+        self._roles: dict[str, str] = {}
         self._fatal_error: Optional[BaseException] = None
         self._link_allowed_cache: dict = {}
         self._origin_settled = False
@@ -288,16 +305,7 @@ class CrawlerRuntime:
         self._link_allowed_cache.clear()
 
     async def _process_url(self, url: str, page):
-        try:
-            await goto(
-                page,
-                url,
-                wait_until=self.wait_until,
-                timeout=self.timeout,
-                settle_delay=self.settle_delay,
-            )
-        except Exception as e:
-            logger.warning("Failed to load %s: %s", url, e)
+        if not await self._load(url, page):
             return
 
         if page.url and page.url != url:
@@ -306,6 +314,40 @@ class CrawlerRuntime:
         if not self._origin_settled:
             self._settle_origin(page.url)
 
+        if self.navigator is not None:
+            await self._navigate(url, page)
+        else:
+            await self._follow_every_link(url, page)
+
+    async def _load(self, url: str, page) -> bool:
+        """Loads ``url``, trying again with twice the time after a load that failed, as
+        a slow site's page often does at the first try; ``max_retries`` loads in all."""
+        timeout = self.timeout
+        for attempt in range(1, self.max_retries + 1):
+            try:
+                await goto(
+                    page,
+                    url,
+                    wait_until=self.wait_until,
+                    timeout=timeout,
+                    settle_delay=self.settle_delay,
+                )
+                return True
+            except Exception as e:
+                if attempt == self.max_retries:
+                    logger.warning("Failed to load %s: %s", url, e)
+                    return False
+                timeout *= 2
+                logger.info(
+                    "Loading %s failed; trying again with %d s: %s",
+                    url,
+                    timeout // 1000,
+                    str(e).splitlines()[0],
+                )
+                await asyncio.sleep(self.retry_delay)
+        return False
+
+    async def _follow_every_link(self, url: str, page):
         if self.enable_human_behaviors:
             await self._simulate_human_behavior_before_parse(page)
 
@@ -316,6 +358,112 @@ class CrawlerRuntime:
 
         await self._extract_and_store(url, page)
         await self._schedule_links(links)
+
+    async def _navigate(self, url: str, page):
+        """Keeps an item page; follows a listing page by the model's plan for it."""
+        role = self._roles.get(url)
+        # Scrolling an infinite list loads its next pages into this one, and a page
+        # range counts this page as a single page.
+        if self.enable_human_behaviors and (role == "item" or not self.listing_pages):
+            await self._simulate_human_behavior_before_parse(page)
+
+        if role == "item":
+            await self._extract_and_store(url, page)
+            return
+
+        number = self._page_numbers.get(url, 1)
+        if self.listing_pages:
+            # Click through to the last page wanted, however many items that takes.
+            visit = await self.navigator.visit(
+                page,
+                url,
+                self.spider.same_origin,
+                wanted=sys.maxsize,
+                max_clicks=max(self.listing_pages[1] - number, 0),
+            )
+        else:
+            visit = await self.navigator.visit(
+                page, url, self.spider.same_origin, wanted=self.max_links
+            )
+        if visit is None or visit.kind == "other":
+            # Only the start page has no role: with no plan for it, the crawl would
+            # end there.
+            if role is None and self.listing_pages:
+                # Every link would bring the whole site, not the pages asked for.
+                logger.error(
+                    "No crawl plan for %s, so pages %d to %d of its list cannot be "
+                    "found; stopping",
+                    url,
+                    *self.listing_pages,
+                )
+                return
+            if role is None:
+                logger.warning(
+                    "No crawl plan for %s; following every link instead", url
+                )
+                self.navigator = None
+                await self._follow_every_link(url, page)
+            return
+
+        if visit.kind == "content":
+            await self._extract_and_store(url, page)
+            return
+
+        if self.listing_pages:
+            await self._follow_page_range(url, visit, number)
+            return
+
+        # Items go first: they are the results, the listings only lead to more.
+        await self._schedule_with_role(visit.items, "item", priority=True)
+        await self._schedule_with_role(visit.pages, "listing")
+
+    async def _follow_page_range(self, url: str, visit, number: int):
+        """Keeps the items on the wanted pages of the start listing and follows its next
+        page until the last one; its sub-sections are other lists, left out.
+
+        A list whose page URLs carry the page number is entered at the first page
+        wanted, not walked to it.
+        """
+        first, last = self.listing_pages
+        batches = visit.batches or [visit.items]
+        for offset, items in enumerate(batches):
+            if first <= number + offset <= last:
+                await self._schedule_with_role(items, "item", priority=True)
+
+        following = number + len(batches)
+        if following > last:
+            return
+        if not visit.next_page:
+            # The list ends here, or goes on in a way the plan does not know.
+            logger.warning(
+                'The list at %s shows no next page or "load more" after page %d, so '
+                "pages %d to %d cannot all be reached",
+                url,
+                following - 1,
+                max(first, following),
+                last,
+            )
+            return
+        targets = visit.next_page
+        if following < first and len(batches) == 1:
+            jump = page_url(url, visit.next_page[0], number, first)
+            if jump is not None:
+                logger.info("Going straight to page %d: %s", first, jump)
+                targets, following = [jump], first
+        for link in targets:
+            self._page_numbers.setdefault(link, following)
+        await self._schedule_with_role(targets, "listing")
+
+    async def _schedule_with_role(self, links, role: str, priority: bool = False):
+        for link in links:
+            if self.stop_event.is_set():
+                break
+            # include/exclude choose which items to keep; the listings that lead to
+            # them are followed whatever their path.
+            if role == "item" and not self._link_allowed(link):
+                continue
+            self._roles.setdefault(link, role)
+            await self.scheduler.add(link, priority=priority)
 
     async def worker(self):
         while not self.stop_event.is_set():
@@ -354,7 +502,7 @@ class CrawlerRuntime:
 
     def _make_progress_bar(self):
         return make_progress_bar(
-            total=self.max_links,
+            total=None if self.max_links >= NO_LIMIT else self.max_links,
             desc="Crawling",
             unit="page",
             show_progress=self.show_progress,
@@ -481,6 +629,7 @@ class Crawler(BaseEngine):
         self.strategy = None
         self.browser = None
         self.session = None
+        self.navigator = None
         self.logger.info("Crawler initialized")
 
     async def start(self):
@@ -541,11 +690,35 @@ class Crawler(BaseEngine):
             await strategy.initialize()
 
         self.strategy = strategy
+        self.navigator = self._make_navigator()
+
+    def _make_navigator(self) -> Optional[Navigator]:
+        llm = getattr(self.settings, "navigator", None)
+        if llm is None:
+            return None
+        return Navigator(
+            ModelManager(
+                schema=NavigationPlan,
+                model_provider=llm.provider,
+                model_name=llm.model_name,
+                api_key=llm.api_key,
+                base_url=llm.base_url,
+                provider_kwargs=llm.provider_kwargs,
+                timeout=llm.timeout,
+                think=llm.think,
+            ),
+            max_load_more=self.settings.max_load_more,
+        )
 
     async def close(self):
-        """Closes the scraping strategy and the browser."""
+        """Closes the scraping strategy, the navigator's model client and the
+        browser."""
         if self.strategy:
             await self.strategy.close()
+
+        if self.navigator:
+            logger.info("AI navigation: %s", self.navigator.summary())
+            await self.navigator.llm.close()
 
         if self.browser:
             await self.browser.close()
@@ -579,10 +752,14 @@ class Crawler(BaseEngine):
             streaming=streaming,
             content_filter=content_filter,
             keep_html=self.settings.keep_html,
+            navigator=self.navigator,
+            listing_pages=self.settings.listing_pages,
             wait_until=self.settings.browser_settings.wait_until,
             timeout=self.settings.browser_settings.timeout,
             settle_delay=self.settings.browser_settings.settle_delay,
             show_progress=self.settings.show_progress,
+            max_retries=self.settings.max_retries,
+            retry_delay=self.settings.retry_delay,
         )
         return runtime, pool
 

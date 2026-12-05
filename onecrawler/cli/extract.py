@@ -4,7 +4,6 @@ import importlib
 import importlib.util
 import json
 from contextlib import aclosing
-from enum import Enum
 from pathlib import Path
 from typing import Annotated, Optional, Type
 
@@ -17,6 +16,7 @@ from ..settings.genai import LLMSettings
 from .commands import (
     JsonOutput,
     Output,
+    Provider,
     Quiet,
     Verbose,
     _destination,
@@ -27,12 +27,6 @@ from .display import error, log_level, setup_logging, short_url
 from .errors import CommandFailed, run
 
 _MODEL = "Model"
-
-
-class Provider(str, Enum):
-    openai = "openai"
-    google = "google"
-    ollama = "ollama"
 
 
 @app.command()
