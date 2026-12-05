@@ -176,20 +176,17 @@ def find(tree: etree._Element, xpath: str) -> list:
 
 
 def attempts(xpath: str) -> Iterable[str]:
-    """``xpath``, then forms of it that forgive a small model's usual slips."""
+    """``xpath``, with each class read as a whole class name, then as written.
+
+    A path that still matches nothing goes back to the model to fix; it is not guessed
+    at here.
+    """
     xpath = xpath.strip()
     # Whole class names first: contains(@class, 'age') would also match "pagetop".
     for path in dict.fromkeys([_class_as_token(xpath), xpath]):
         yield path
         if not path.startswith(("/", ".", "(")):
             yield "//" + path
-        # Wrong ancestors: the path from its last step that names a class, which is
-        # specific enough on its own ("//h3[contains(@class, 'title')]/a" from a
-        # made-up wrapper above it).
-        steps = [s for s in re.split(r"/(?![^\[]*\])", path) if s and s != "."]
-        named = [i for i, step in enumerate(steps) if "@class" in step]
-        if named and named[-1] > 0:
-            yield "//" + "/".join(steps[named[-1] :])
 
 
 # Plain raw strings: docformatter mistakes adjacent triple-quoted ones for a docstring.
@@ -229,6 +226,14 @@ def _innermost(found: list) -> list:
         if not isinstance(f, etree._Element)
         or not any(d in elements for d in f.iterdescendants())
     ]
+
+
+def text_of(match, limit: int = 80) -> str:
+    """The text a match shows, on one line and shortened."""
+    if not isinstance(match, etree._Element):
+        return ""
+    text = " ".join(" ".join(match.itertext()).split())
+    return text[:limit] + "…" if len(text) > limit else text
 
 
 def link_urls(found: list, base: str) -> List[str]:

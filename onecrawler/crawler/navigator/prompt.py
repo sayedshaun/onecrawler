@@ -48,3 +48,14 @@ Checked on the live page, it had these problems:
 {problems}
 
 Return a corrected plan."""
+
+REVIEW_PROMPT = """{prompt}
+
+Your plan's item_links, {xpath!r}, found these links on the page, as number, text
+and URL:
+{links}
+
+Which of them are not items of the page's main list: menu or navigation links, the
+home page or other sections, sign-in or account links, ads, widgets? Give their
+numbers as not_items, or [] when every link is an item. When some are not, give as
+item_links an XPath that matches the items and none of those, or "" if you cannot."""
