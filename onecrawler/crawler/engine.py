@@ -105,6 +105,7 @@ class Scraper(BaseEngine):
                 timeout=self.settings.genai.timeout,
                 think=self.settings.genai.think,
                 exclude_selectors=self.settings.exclude_selectors,
+                strip_links=self.settings.strip_links,
                 browser=self.browser,
             )
 

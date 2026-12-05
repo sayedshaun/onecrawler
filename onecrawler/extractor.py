@@ -48,6 +48,7 @@ class Extractor:
         concurrency: int = 2,
         max_retries: int = 2,
         exclude_selectors: Optional[List[str]] = None,
+        strip_links: bool = False,
     ):
         """
         Args:
@@ -57,6 +58,8 @@ class Extractor:
             max_retries: Model calls per page before it is reported as failed.
             exclude_selectors: CSS selectors to strip from ``html`` before the model
                 reads it.
+            strip_links: Drop link URLs, images and page chrome from ``html`` before
+                the model reads it, as ``Settings.strip_links``.
 
         Raises:
             ValueError: When ``settings.output_schema`` is missing.
@@ -78,6 +81,7 @@ class Extractor:
             timeout=settings.timeout,
             think=settings.think,
             exclude_selectors=exclude_selectors,
+            strip_links=strip_links,
         )
 
     async def __aenter__(self) -> "Extractor":

@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, List, Optional
 
 import html_to_markdown as htm
 
+from ..links import WITHOUT_LINKS
 from .calls import LLMConfigurationError, ask
 from .model import ModelManager
 from .prompt import HIDDEN_SELECTORS, PAGE_PROMPT, SYSTEM_PROMPT
@@ -30,6 +31,9 @@ class LLMStrategy:
 
     Pass ``exclude_selectors`` (e.g. ``["nav", "footer", ".cookie-banner"]``)
     to deterministically strip known chrome before conversion, at no LLM cost.
+    Pass ``strip_links=True`` to drop link URLs, images and page chrome (menus,
+    share buttons, "more stories" boxes) on any site, for a schema that wants a
+    page's text rather than its links: what the model reads shrinks several-fold.
     """
 
     def __init__(
@@ -45,6 +49,7 @@ class LLMStrategy:
         browser: Optional["GoogleChrome"] = None,
         think: bool = False,
         exclude_selectors: Optional[List[str]] = None,
+        strip_links: bool = False,
     ):
         self.browser = browser
         self.max_retries = max_retries
@@ -62,6 +67,7 @@ class LLMStrategy:
             heading_style="atx",
             bullets="-",
             exclude_selectors=HIDDEN_SELECTORS + list(exclude_selectors or []),
+            **(WITHOUT_LINKS if strip_links else {}),
         )
 
     async def initialize(self) -> None:

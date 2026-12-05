@@ -121,6 +121,12 @@ class TestCrawl:
 
         assert FakeEngine.seen_settings.keep_html is True
 
+    @pytest.mark.parametrize("command", ["crawl", "scrape"])
+    def test_strip_links_leaves_links_out(self, command):
+        invoke(command, "https://example.com", "--strip-links")
+
+        assert FakeEngine.seen_settings.strip_links is True
+
     def test_ai_model_plans_the_crawl(self, monkeypatch):
         monkeypatch.delenv("ONECRAWLER_API_KEY", raising=False)
         invoke(

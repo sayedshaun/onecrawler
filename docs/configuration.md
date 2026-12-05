@@ -36,6 +36,7 @@ settings = Settings(
 | `scraping_strategy` | `"heuristic"` | `heuristic`, `genai`, or `markdownify` extraction |
 | `scraping_output_format` | `"json"` | `markdown`, `json`, `xml`, or `xmltei` (ignored by `markdownify`, which always returns markdown) |
 | `exclude_selectors` | `None` | CSS selectors (e.g. `["nav", "footer"]`) to strip before HTML-to-Markdown conversion; used by `markdownify` and `genai` |
+| `strip_links` | `False` | Leave link URLs (keeping their text) and images out of results, with any `scraping_strategy`; `genai` and `markdownify` also drop page chrome such as menus and share buttons. Cuts what a `genai` model reads several-fold. The `navigator` still reads every link |
 | `navigator` | `None` | An `LLMSettings` model that plans the crawl: once per kind of listing page it names the item links to keep, the next page, the "load more" control and the links to more of the list. `None` follows every link |
 | `listing_pages` | `None` | With `navigator`, keep only the items on these pages of the start listing, e.g. `(10, 15)`; each "load more" click counts as a page |
 | `max_load_more` | `20` | Clicks, at most, on a listing page's "load more" control when `navigator` is set |
