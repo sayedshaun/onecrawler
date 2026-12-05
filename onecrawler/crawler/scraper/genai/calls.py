@@ -32,17 +32,24 @@ async def ask(
     """
     try:
         return await llm.generate(prompt, schema=schema, system=system)
-    except httpx.HTTPStatusError as exc:
-        status = exc.response.status_code
+    except Exception as exc:
+        status = _status(exc)
         if status in _CONFIGURATION_STATUSES:
             raise LLMConfigurationError(
-                f"The LLM provider refused the request with {status} "
-                f"{exc.response.reason_phrase}; check api_key, model_name and "
-                "base_url"
+                f"The LLM provider refused the request with {status}; check "
+                "api_key, model_name and base_url"
             ) from exc
-        logger.warning("LLM call failed: %s", exc)
-        return None
-    except Exception as exc:
         logger.warning("LLM call failed: [%s] %s", type(exc).__name__, exc)
         logger.debug("LLM call failure detail", exc_info=True)
         return None
+
+
+def _status(exc: BaseException) -> Optional[int]:
+    """The HTTP status behind a failed call; deepharness raises its own error, with
+    httpx's as the cause."""
+    seen = 0
+    while exc is not None and seen < 5:
+        if isinstance(exc, httpx.HTTPStatusError):
+            return exc.response.status_code
+        exc, seen = exc.__cause__, seen + 1
+    return None

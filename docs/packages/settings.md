@@ -111,9 +111,9 @@ genai = LLMSettings(
 | `api_key` | `str` | Conditional | API key for OpenAI/Google |
 | `output_schema` | `BaseModel` | Conditional | Pydantic model for structured output |
 | `base_url` | `str` | Optional | Custom endpoint URL (required for Ollama) |
-| `timeout` | `float` | Optional | Per-provider request timeout override in seconds (provider default when unset) |
-| `provider_kwargs` | `dict[str, Any]` | No | Provider-specific keyword arguments |
-| `think` | `bool` | No | Ollama only; default `False`. Enables the model's reasoning trace. Keep `False` for structured output — Ollama returns an empty response for schema-constrained calls when thinking is on. Ignored by OpenAI/Google |
+| `timeout` | `float` | Optional | Seconds for one model call, retries included; none when unset |
+| `provider_kwargs` | `dict[str, Any]` | No | `temperature` and `reasoning_effort` (`"low"`, `"medium"` or `"high"`); other keys are not sent |
+| `think` | `bool` | No | Default `False`. Ask a reasoning model to think first: `reasoning_effort="medium"` unless `provider_kwargs` sets one |
 
 ### BrowserSettings
 

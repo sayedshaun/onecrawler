@@ -11,10 +11,9 @@ license = "MIT"
 authors = [
     { name = "Sayed Shaun", email = "sayedshaun4@gmail.com" },
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -36,6 +35,7 @@ dependencies = [
     "html-to-markdown>=3.8.0",
     "typer>=0.29",
     "rich>=15",
+    "deepharness>=0.4.0",
 ]
 
 [project.scripts]
@@ -76,6 +76,9 @@ target-version = "py310"
 # Barrel modules intentionally re-export names for the public API; the
 # imports are "unused" only from ruff's local-usage perspective.
 "__init__.py" = ["F401", "F403"]
+
+[tool.uv.sources]
+deepharness = { git = "https://github.com/sayedshaun/deepharness", branch = "main" }
 
 [project.urls]
 Homepage = "https://github.com/sayedshaun/onecrawler"

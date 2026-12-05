@@ -4,7 +4,7 @@ title: Installation
 
 # Installation
 
-OneCrawler targets Python `3.10` and newer.
+OneCrawler targets Python `3.11` and newer.
 
 ## Install From PyPI
 

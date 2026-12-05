@@ -9,7 +9,7 @@
 **Async Python crawling library with sitemap discovery, browser-based extraction, and LLM-powered structured output — one Settings object drives it all.**
 
 [![CI](https://github.com/sayedshaun/onecrawler/actions/workflows/ci.yml/badge.svg)](https://github.com/sayedshaun/onecrawler/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/python-3.10--3.14-blue.svg)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/python-3.11--3.14-blue.svg)](https://www.python.org/downloads/)
 [![PyPI](https://img.shields.io/badge/pypi-onecrawler-2ea44f.svg)](https://pypi.org/project/onecrawler/)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![Imports: isort](https://img.shields.io/badge/imports-isort-1674b1.svg)](https://pycqa.github.io/isort/)
@@ -411,7 +411,7 @@ settings = Settings(
 > Ollama requires a running local instance. Install it from [ollama.com](https://ollama.com) and pull your model (`ollama pull llama3:8b`) before running.
 
 > [!WARNING]
-> For "thinking" models (qwen3, deepseek-r1, etc.), keep `LLMSettings(think=False)` (the default). Ollama returns an empty response for schema-constrained structured output when thinking is enabled. Set `think=True` only for free-form, non-schema use.
+> onecrawler reaches Ollama through its OpenAI-compatible endpoint, which ignores `num_ctx`. Ollama's default context is small, so a long page is cut off: set a larger context on the model (`PARAMETER num_ctx 32768` in a Modelfile) or the server (`OLLAMA_CONTEXT_LENGTH=32768`).
 
 ---
 
