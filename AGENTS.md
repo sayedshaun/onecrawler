@@ -18,6 +18,8 @@ Keep it simple, readable, and modular.
 - Log through the logging module, never print. A swallowed exception is still logged.
 - Raise meaningful errors, catch only what you expect, and never let a failure end as an empty result.
 - Prefer the standard library; a new dependency needs justification.
+- No rule for a single page or website. No site's domain, URL, class name, selector, or markup goes in the code or the prompts. When a crawl fails on one site, find the general cause and fix that, so it holds for any site built the same way. Tests use small made-up pages that show the pattern, not a copy of a real site.
+- The model decides what a page means: which links are items, the next page, "load more", and which links are menus. Code does not guess at it with rules (URL depth, link text, tag names, a repaired XPath); code runs the model's answer on the live page, checks it, and sends what fails back to the model.
 
 ## Commits
 
