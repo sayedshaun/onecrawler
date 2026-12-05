@@ -245,7 +245,7 @@ genai=LLMSettings(
 - **Lower concurrency**: GenAI calls are slower and more expensive. Use `concurrency=1-3`.
 - **Model timeout**: Model responses can take 10-30+ seconds. They are bounded by `LLMSettings.timeout`, not by `request_timeout`, which covers loading the page.
 - **Deterministic output**: Pass `provider_kwargs={"temperature": 0}` for the same answer on every run (not for OpenAI reasoning models, which reject it).
-- **Structured schemas**: Define clear Pydantic models for reliable extraction.
+- **Structured schemas**: Define clear Pydantic models for reliable extraction. The schema goes to the provider with the request, as `response_format` for OpenAI and OpenAI-compatible servers (llama.cpp, vLLM, Ollama) and as `responseJsonSchema` for Gemini, so a server that supports it keeps the reply to the schema; it is also written into the prompt for servers that ignore it. Field descriptions are read by the model: say what a field holds, such as "the headline, without the site name" or "the date the page was published, not a date it mentions".
 - **Rate limits**: A call answered with 429 or a 5xx error is tried again up to 3 times, waiting longer each time and honouring the server's `Retry-After`. Calls go through [deepharness](https://github.com/sayedshaun/deepharness).
 - **Ollama context**: Ollama is reached through its OpenAI-compatible endpoint, which ignores `num_ctx`; set a larger context on the Ollama model or server, or long pages are cut off.
 
@@ -296,9 +296,13 @@ With `navigator` set, a model plans the crawl instead of the crawler following e
 link. It is asked once per kind of listing page (pages sharing a URL shape, such as
 `/politics` and `/sports?page=2`) which links are the items, which is the next page,
 which control loads more, and which links lead to more of the list. Each answer is
-checked on the live page, including one real click on "load more"; a part that fails
-is sent back once, then dropped. Item pages are kept with no model call. If no plan
-checks out on the start page, the crawl follows every link as usual.
+checked on the live page, including one real click on "load more"; a part that fails,
+including an XPath that matches nothing, is sent back once, then dropped. The model
+then reviews the item links found, with their text, page region and the heading over
+their block, and names any that are not items (a menu, a "most popular" box), which
+are left out; that is one more call per kind of page. Item pages are kept with no
+model call. If no plan checks out on the start page, the crawl follows every link as
+usual.
 
 ```python
 from onecrawler import Crawler, LLMSettings, Settings
