@@ -125,6 +125,19 @@ class TestReadingThePage:
 
         assert len(find(tree, "//li[@class='card']")) == 5
 
+    def test_a_class_matches_whole_class_names_before_parts_of_them(self):
+        tree = parse(
+            '<span class="pagetop"><a href="/menu">Menu</a></span>'
+            '<span class="age"><a href="/a">A</a></span>'
+            '<span class="product_pod"><a href="/p">P</a></span>'
+        )
+
+        whole = find(tree, "//span[contains(@class, 'age')]/a")
+        part = find(tree, "//span[contains(@class, 'product')]/a")
+
+        assert link_urls(whole, SITE) == [f"{SITE}/a"]
+        assert link_urls(part, SITE) == [f"{SITE}/p"]
+
     def test_a_plan_reads_only_same_site_links_and_keeps_roles_apart(self):
         found = read_links(GOOD, listing(), LIST, same_site)
 
@@ -617,3 +630,4 @@ class TestLoadMoreBatches:
         result = await load_more(page, LIST, GOOD.load_more, _items, 10, wanted=100)
 
         assert [len(batch) for batch in result.batches] == [5, 5, 5]
+

@@ -178,7 +178,8 @@ def find(tree: etree._Element, xpath: str) -> list:
 def attempts(xpath: str) -> Iterable[str]:
     """``xpath``, then forms of it that forgive a small model's usual slips."""
     xpath = xpath.strip()
-    for path in dict.fromkeys([xpath, _class_as_token(xpath)]):
+    # Whole class names first: contains(@class, 'age') would also match "pagetop".
+    for path in dict.fromkeys([_class_as_token(xpath), xpath]):
         yield path
         if not path.startswith(("/", ".", "(")):
             yield "//" + path
@@ -191,14 +192,20 @@ def attempts(xpath: str) -> Iterable[str]:
             yield "//" + "/".join(steps[named[-1] :])
 
 
-_CLASS_EQUALS = re.compile(r"""@class\s*=\s*(["'])([^\s"']+)\1""")
+_CLASS_NAME = re.compile(
+    r"""@class\s*=\s*(["'])([^\s"']+)\1"""
+    r"""|contains\(\s*@class\s*,\s*(["'])([^\s"']+)\3\s*\)"""
+)
 
 
 def _class_as_token(xpath: str) -> str:
-    # [@class='card'] matches only an element whose whole class list is "card"; the
-    # model nearly always means one class among several.
-    return _CLASS_EQUALS.sub(
-        lambda m: f"contains(concat(' ', normalize-space(@class), ' '), ' {m[2]} ')",
+    # One class among an element's classes, whole: [@class='card'] matches only an
+    # element whose whole class list is "card", and contains(@class, 'card') also
+    # matches "postcard".
+    return _CLASS_NAME.sub(
+        lambda m: (
+            f"contains(concat(' ', normalize-space(@class), ' '), ' {m[2] or m[4]} ')"
+        ),
         xpath,
     )
 
