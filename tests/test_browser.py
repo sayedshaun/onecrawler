@@ -45,3 +45,38 @@ class TestGoogleChromeStart:
         chromium.close.assert_awaited_once()
         playwright.stop.assert_awaited_once()
         assert browser.browser is None
+
+
+class TestProxyRotation:
+    async def test_each_page_goes_through_the_next_proxy_and_reports_to_it(self):
+        from onecrawler.proxy.pool import ProxyPool
+        from onecrawler.settings.proxy import ProxySettings
+
+        first = ProxySettings(server="http://proxy-1.test:8080")
+        second = ProxySettings(server="http://proxy-2.test:8080")
+        pool = ProxyPool([first, second])
+        chromium = MagicMock()
+        contexts = []
+
+        async def new_context(**kwargs):
+            context = MagicMock()
+            context.new_page = AsyncMock(return_value=MagicMock())
+            context.close = AsyncMock()
+            contexts.append(kwargs["proxy"])
+            return context
+
+        chromium.new_context = new_context
+        _, starter = _fake_playwright(AsyncMock(return_value=chromium))
+        browser = GoogleChrome(BrowserSettings(), proxy_pool=pool)
+
+        with patch("onecrawler.browser.async_playwright", return_value=starter):
+            pages = [await browser.new_page() for _ in range(3)]
+
+        assert [c["server"] for c in contexts] == [
+            first.server,
+            second.server,
+            first.server,
+        ]
+        for _ in range(3):
+            browser.report(pages[1], loaded=False)
+        assert pool.next() is first and pool.next() is first

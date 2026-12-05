@@ -134,6 +134,13 @@ settings = Settings(
 )
 ```
 
+With several proxies, each browser page opens in a context of its own on the next
+proxy, so cookies are not carried from one page to the next. A page that fails to
+load is tried again through the next proxy. A proxy that fails 3 times in a row
+(a load that times out or errors, or a 403 or 429 on a sitemap request) is left out
+for 60 seconds, then tried again; if every proxy is left out, the one due back first
+is used rather than none.
+
 ## Human Behavior Settings
 
 Passing `human_behavior_settings` adds delay, scroll, and mouse-move simulation

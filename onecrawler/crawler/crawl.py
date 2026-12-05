@@ -305,9 +305,19 @@ class CrawlerRuntime:
         self._link_allowed_cache.clear()
 
     async def _process_url(self, url: str, page):
-        if not await self._load(url, page):
+        loaded = await self._load(url, page)
+        if loaded is None:
             return
+        try:
+            await self._use_page(url, loaded)
+        finally:
+            if loaded is not page:
+                # A page opened for a retry; the pool's own page is released by the
+                # worker.
+                with contextlib.suppress(Exception):
+                    await loaded.close()
 
+    async def _use_page(self, url: str, page):
         if page.url and page.url != url:
             await self.scheduler.mark_visited(page.url)
 
@@ -319,9 +329,16 @@ class CrawlerRuntime:
         else:
             await self._follow_every_link(url, page)
 
-    async def _load(self, url: str, page) -> bool:
+    async def _load(self, url: str, page):
         """Loads ``url``, trying again with twice the time after a load that failed, as
-        a slow site's page often does at the first try; ``max_retries`` loads in all."""
+        a slow site's page often does at the first try; ``max_retries`` loads in all.
+
+        With several proxies, a load is tried again through the next one, on a page of
+        its own: a dead or blocked proxy fails every try. Returns the page that loaded,
+        or None.
+        """
+        browser = getattr(self.pool, "browser", None)
+        pool_page = page
         timeout = self.timeout
         for attempt in range(1, self.max_retries + 1):
             try:
@@ -332,11 +349,15 @@ class CrawlerRuntime:
                     timeout=timeout,
                     settle_delay=self.settle_delay,
                 )
-                return True
+                self._report(browser, page, loaded=True)
+                return page
             except Exception as e:
+                self._report(browser, page, loaded=False)
                 if attempt == self.max_retries:
                     logger.warning("Failed to load %s: %s", url, e)
-                    return False
+                    if page is not pool_page:
+                        await self._close_retry_page(page)
+                    return None
                 timeout *= 2
                 logger.info(
                     "Loading %s failed; trying again with %d s: %s",
@@ -345,7 +366,33 @@ class CrawlerRuntime:
                     str(e).splitlines()[0],
                 )
                 await asyncio.sleep(self.retry_delay)
-        return False
+                fresh = await self._page_for_retry(browser)
+                if fresh is not None:
+                    if page is not pool_page:
+                        await self._close_retry_page(page)
+                    page = fresh
+        return None
+
+    @staticmethod
+    def _report(browser, page, loaded: bool) -> None:
+        if browser is not None and hasattr(browser, "report"):
+            browser.report(page, loaded)
+
+    @staticmethod
+    async def _page_for_retry(browser):
+        """A page through the next proxy, or None to retry on the same page."""
+        if not getattr(browser, "rotates_proxies", False):
+            return None
+        try:
+            return await browser.new_page()
+        except Exception as e:
+            logger.debug("No page through another proxy (%s); retrying as before", e)
+            return None
+
+    @staticmethod
+    async def _close_retry_page(page) -> None:
+        with contextlib.suppress(Exception):
+            await page.close()
 
     async def _follow_every_link(self, url: str, page):
         if self.enable_human_behaviors:
