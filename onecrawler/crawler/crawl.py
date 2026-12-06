@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import logging
 import sys
+from dataclasses import replace
 from typing import AsyncGenerator, Callable, Dict, List, Literal, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -9,6 +10,7 @@ from ..browser import DEFAULT_TIMEOUT_MS, GoogleChrome, close_quietly
 from ..settings.crawler import Settings
 from ..settings.llm import LLM
 from ..settings.navigator import Navigator as NavigatorSettings
+from ..filters import AND, by_date
 from ..utils.progress import make_progress_bar
 from .base import BaseEngine
 from .engine import _reason, start_browser
@@ -17,8 +19,9 @@ from .link.helper import (
     act_human_before_parse,
     wildcard_link_match,
 )
-from .navigation import PageStatusError, check_status, goto
+from .navigation import PageStatusError, check_status, goto, wait_to_retry
 from .navigator import NavigationPlan, Navigator, page_url
+from .navigator.goal import Goal, read_goal
 from .pool import BrowserPool, BrowserPoolExhausted
 from .scheduler import BFScheduler
 from .scope import DEFAULT_MAX_PAGES, NO_LIMIT, check_scope
@@ -341,6 +344,7 @@ class CrawlerRuntime:
                     if page is not pool_page:
                         await self._close_retry_page(page)
                     return e
+                await wait_to_retry(e, url)
             except Exception as e:
                 self._report(browser, page, loaded=False)
                 if attempt == self.attempts:
@@ -415,10 +419,15 @@ class CrawlerRuntime:
                 self.spider.same_origin,
                 wanted=sys.maxsize,
                 max_clicks=max(self.listing_pages[1] - number, 0),
+                stop=self.stop_event,
             )
         else:
             visit = await self.navigator.visit(
-                page, url, self.spider.same_origin, wanted=self.max_links
+                page,
+                url,
+                self.spider.same_origin,
+                wanted=max(self.max_links - len(self.results), 1),
+                stop=self.stop_event,
             )
         if visit is None or visit.kind == "other":
             # Only the start page has no role: with no plan for it, the crawl would
@@ -430,6 +439,15 @@ class CrawlerRuntime:
                     "found; stopping",
                     url,
                     *self.listing_pages,
+                )
+                return
+            topic = self.navigator.topic
+            if role is None and topic:
+                logger.error(
+                    "No crawl plan for %s, so items about %r cannot be chosen from "
+                    "its list; stopping",
+                    url,
+                    topic,
                 )
                 return
             if role is None:
@@ -745,14 +763,23 @@ class Crawler(BaseEngine):
         filters: Optional[Callable[[dict], bool]],
         streaming: bool = False,
     ) -> Tuple[CrawlerRuntime, BrowserPool]:
-        max_pages = check_scope(
-            max_pages, follow, navigator, include_urls, exclude_urls
-        )
+        check_scope(max_pages, follow, navigator, include_urls, exclude_urls)
         if navigator is not None and follow == "page":
             raise ValueError(
                 'follow="page" and navigator cannot go together: the navigator '
                 "decides which links to follow"
             )
+        goal = Goal()
+        if navigator is not None:
+            goal = await read_goal(self._planner(navigator.llm), navigator)
+            filters = _keep_dates(goal, filters)
+        listing_pages = goal.pages
+        # The goal may have named pages, which change the cap.
+        if listing_pages and navigator.pages is None:
+            navigator = replace(navigator, pages=listing_pages)
+        max_pages = check_scope(
+            max_pages, follow, navigator, include_urls, exclude_urls
+        )
 
         parsed = urlparse(url)
         base_prefix = f"{parsed.scheme}://{parsed.netloc}"
@@ -774,8 +801,8 @@ class Crawler(BaseEngine):
             streaming=streaming,
             content_filter=filters,
             keep_html=self.settings.keep_html,
-            navigator=self._navigator(navigator),
-            listing_pages=navigator.pages if navigator else None,
+            navigator=self._navigator(navigator, goal.topic),
+            listing_pages=listing_pages,
             wait_until=self.settings.browser.wait_until,
             timeout=self.settings.timeout_ms,
             settle=self.settings.browser.settle,
@@ -785,14 +812,35 @@ class Crawler(BaseEngine):
         )
         return runtime, pool
 
-    def _navigator(self, navigator: Optional[NavigatorSettings]) -> Optional[Navigator]:
+    def _navigator(
+        self, navigator: Optional[NavigatorSettings], topic: Optional[str] = None
+    ) -> Optional[Navigator]:
         if navigator is None:
             return None
-        llm = navigator.llm
+        return Navigator(
+            self._planner(navigator.llm),
+            max_load_more=navigator.max_load_more,
+            topic=topic,
+        )
+
+    def _planner(self, llm: LLM) -> ModelManager:
+        """The client for ``llm``, made once and kept for every run of this crawler."""
         if id(llm) not in self._planners:
             self._planners[id(llm)] = (llm, ModelManager.from_llm(llm, NavigationPlan))
-        _, planner = self._planners[id(llm)]
-        return Navigator(planner, max_load_more=navigator.max_load_more)
+        return self._planners[id(llm)][1]
+
+
+def _keep_dates(
+    goal: Goal, filters: Optional[Callable[[dict], bool]]
+) -> Optional[Callable[[dict], bool]]:
+    """``filters``, and only pages published within ``goal``'s dates as well."""
+    if not goal.dates:
+        return filters
+    start, end = goal.dates
+    in_dates = by_date(
+        start.isoformat() if start else None, end.isoformat() if end else None
+    )
+    return in_dates if filters is None else AND(filters, in_dates)
 
 
 def _log_navigation(runtime: CrawlerRuntime) -> None:

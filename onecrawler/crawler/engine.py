@@ -10,7 +10,7 @@ from .base import BaseEngine
 from .link.deep import BFSRuntime
 from .link.helper import act_human_before_parse
 from .link.shallow import extract_url_from_current_page
-from .navigation import PageStatusError, check_status, goto
+from .navigation import PageStatusError, check_status, goto, wait_to_retry
 from .pool import BrowserPool
 from .scheduler import BFScheduler
 from .scope import DEFAULT_MAX_PAGES, check_scope
@@ -158,6 +158,7 @@ class Scraper(BaseEngine):
             except PageStatusError as exc:
                 if exc.lasting or attempt == self.settings.attempts:
                     raise
+                await wait_to_retry(exc, url)
             except Exception as exc:
                 self.browser.report(page, loaded=False)
                 if attempt == self.settings.attempts:

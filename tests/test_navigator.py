@@ -430,6 +430,38 @@ class TestNavigator:
         assert f"{SITE}/sport" not in visit.items
         assert navigator._plans[("news.test", "/w")].item_links == review.item_links
 
+    async def test_a_corrected_xpath_missing_what_load_more_adds_is_not_used(self):
+        """The corrected path misses the list that "load more" adds, so the first path,
+        less the links the review named, is kept."""
+
+        def adds_a_second_list(page):
+            if "later" not in page.html:
+                later = "".join(
+                    f'<li><a href="/politics/{n}">Story {n}</a></li>'
+                    for n in range(6, 11)
+                )
+                page.html = page.html.replace(
+                    "</ul>", f'</ul><ul class="later">{later}</ul>', 1
+                )
+
+        plan = GOOD.model_copy(
+            update={"item_links": "//ul//a | //body/nav//a", "next_page": ""}
+        )
+        review = ItemReview(
+            not_items=[1], item_links="//ul[contains(@class, 'stories')]//a"
+        )
+        navigator = _navigator(plan, reviews=[review])
+
+        visit = await navigator.visit(
+            FakePage(_with_menu(listing()), on_click=adds_a_second_list),
+            LIST,
+            same_site,
+            10,
+        )
+
+        assert navigator._plans[("news.test", "/w")].item_links == plan.item_links
+        assert visit.items == [f"{SITE}/politics/{n}" for n in range(1, 11)]
+
     async def test_links_the_review_names_are_left_out_on_every_page(self):
         menu_class = GOOD.model_copy(
             update={"item_links": "//a[not(@class)]", "next_page": "", "load_more": ""}
@@ -501,10 +533,12 @@ class TestNavigator:
 
 
 class FakeNavigator:
+    topic = None
+
     def __init__(self, visit):
         self.result, self.seen = visit, []
 
-    async def visit(self, page, url, same_site, wanted, max_clicks=None):
+    async def visit(self, page, url, same_site, wanted, max_clicks=None, stop=None):
         self.seen.append((url, max_clicks))
         result = self.result
         return result(url) if callable(result) else result
@@ -522,6 +556,7 @@ def _runtime(navigator, include=None, listing_pages=None) -> CrawlerRuntime:
     runtime.base_prefix = SITE
     runtime._link_allowed_cache = {}
     runtime.max_links = 10
+    runtime.results = []
     runtime.human = False
     runtime.spider = types.SimpleNamespace(same_origin=same_site)
     runtime.scheduler = types.SimpleNamespace(added=[])

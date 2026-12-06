@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 from onecrawler import __version__
 from onecrawler.cli import commands as cli
 from onecrawler.cli.output import Sink
+from onecrawler.crawler.navigator.goal import GoalError
 from onecrawler.crawler.scope import DEFAULT_MAX_PAGES
 
 runner = CliRunner()
@@ -200,6 +201,25 @@ class TestCrawl:
         result = invoke("crawl", "https://example.com", "--llm", "m", "--pages", pages)
 
         assert result.exit_code == 2
+
+    def test_goal_reaches_the_navigator(self):
+        invoke("crawl", "https://example.com", "--llm", "m", "--goal", "news from 2020")
+
+        assert FakeEngine.seen_scope["navigator"].goal == "news from 2020"
+
+    def test_goal_needs_llm(self):
+        result = invoke("crawl", "https://example.com", "--goal", "news from 2020")
+
+        assert result.exit_code == 2
+        assert "--goal needs --llm" in result.stderr
+
+    def test_a_goal_that_cannot_be_read_ends_with_its_reason(self):
+        FakeEngine.error = GoalError("The LLM could not read the goal 'x'")
+
+        result = invoke("crawl", "https://example.com", "--llm", "m", "--goal", "x")
+
+        assert result.exit_code == 1
+        assert "could not read the goal" in result.stderr
 
     def test_pages_needs_llm(self):
         result = invoke("crawl", "https://example.com", "--pages", "2-5")

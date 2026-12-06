@@ -12,9 +12,16 @@ class Navigator:
     keep, which link is the next page, which control loads more, and which links lead
     to more of the list; the crawl then follows that plan without it.
 
+    What to keep may also be said in words, as ``goal``. The model reads it once,
+    before the crawl starts, and the log says what it understood.
+
     Attributes:
         llm (LLM): The model that plans. It may differ from ``Settings.llm``: a
             small model plans well, while filling a schema may want a larger one.
+        goal (Optional[str]): What to keep, in words: ``"news from 2020"`` or
+            ``"pages 5 to 20 of the list"``. A date range keeps only pages
+            published within it, as ``filters.by_date`` would; ``pages``, when
+            given too, wins over the pages the goal names.
         pages (Optional[Tuple[int, int]]): Keep only the items on these pages of the
             start list, first and last included: ``(10, 15)``. Pages are counted
             along the next-page link and "load more" clicks. The crawl then stops at
@@ -23,6 +30,7 @@ class Navigator:
     """
 
     llm: LLM
+    goal: Optional[str] = None
     pages: Optional[Tuple[int, int]] = None
     max_load_more: int = 20
 
@@ -31,6 +39,10 @@ class Navigator:
             raise TypeError(
                 f"llm must be an LLM, such as LLM('gpt-4o-mini'), got {self.llm!r}"
             )
+        if self.goal is not None and (
+            not isinstance(self.goal, str) or not self.goal.strip()
+        ):
+            raise ValueError(f"goal must be some words, got {self.goal!r}")
         if self.pages is not None:
             first, last = self.pages
             if first < 1:

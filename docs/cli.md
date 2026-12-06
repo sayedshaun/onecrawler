@@ -75,6 +75,7 @@ onecrawler scrape $(cat urls.txt) --content page -o pages.json
 | `--llm-base-url`, `--llm-api-key` | crawl | `LLM(base_url=..., api_key=...)` | OpenAI's API |
 | `--load-more CLICKS` | crawl | `Navigator(max_load_more=...)` | 20 |
 | `--pages FIRST-LAST` | crawl | `Navigator(pages=(FIRST, LAST))` | every page |
+| `--goal WORDS` | crawl | `Navigator(goal=WORDS)` | none |
 | `-o`, `--output FILE` | all but install-browser | | stdout |
 | `--json` | all but install-browser | | off |
 | `-v` | all but install-browser | | latest results only |
@@ -106,7 +107,10 @@ reads the page once and names, as XPath:
 
 - the links to the list's **items**, which are kept;
 - the **next page** of the list;
-- the **load more** control, which is clicked until it brings no new items;
+- the **load more** control, which is clicked until it brings no new items. When a
+  click adds nothing, or the control has gone, the page is scrolled to the bottom, as
+  many lists load the rest as they scroll; a scroll that adds items counts as a click.
+  Clicking stops once the crawl has all the pages it wants;
 - **links to more of the list**: its sub-sections and archive.
 
 Each answer is checked on the live page before it is used: the items must be links on
@@ -136,6 +140,17 @@ its number (`/page/2`, `?page=2`), the crawl goes straight to page 10's URL. Oth
 pages 1 to 9 are opened to reach it, and their stories are not kept; a "load more" list
 is clicked through. The list's sub-sections are not followed. With `--pages`, there is
 no limit on the pages kept unless you give `-n`.
+
+Or say what to keep in words, with `--goal`. The model reads it once, before the crawl,
+and the log says what it understood:
+
+```bash
+onecrawler crawl https://example.com/news --llm gpt-4o-mini --goal 'COVID-19 news from 2020'
+```
+
+`--pages`, when given too, wins over the pages the goal names. A topic is matched by
+each story's headline on the list, so off-topic stories are never opened; dates are
+checked on each story after it is read. See [Navigator](configuration.md#navigator).
 
 A range far into a list, such as `--pages 200-300`, is practical when the page number
 is in the URL: the crawl starts at page 200. With a next link alone, pages 1 to 199

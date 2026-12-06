@@ -299,6 +299,18 @@ Pages = Annotated[
         show_default=False,
     ),
 ]
+Goal = Annotated[
+    Optional[str],
+    typer.Option(
+        "--goal",
+        metavar="WORDS",
+        help="With --llm, what to keep, in words: "
+        "[b]'COVID-19 news from 2020'[/b] or [b]'pages 5 to 20'[/b]. "
+        "The model reads it once, and the log says what it understood.",
+        rich_help_panel=_NAVIGATE,
+        show_default=False,
+    ),
+]
 
 
 def _llm(model: str, base_url: Optional[str], api_key: Optional[str]) -> LLM:
@@ -411,7 +423,9 @@ def _finish(
 # Examples sit in the epilog: the docstring formatter would break their URLs apart.
 _CRAWL_EXAMPLES = (
     "[dim]onecrawler crawl https://example.com -n 20 -o pages.jsonl\n\n"
-    "onecrawler crawl https://example.com/news --llm gpt-4o-mini --pages 2-5"
+    "onecrawler crawl https://example.com/news --llm gpt-4o-mini --pages 2-5\n\n"
+    "onecrawler crawl https://example.com/news --llm gpt-4o-mini "
+    "--goal 'COVID-19 news from 2020'"
     "[/dim]"
 )
 
@@ -439,14 +453,18 @@ def crawl(
     llm_api_key: NavigateApiKey = None,
     load_more: LoadMore = 20,
     pages: Pages = None,
+    goal: Goal = None,
 ) -> None:
     """Crawl a site from URL and read each page it keeps."""
     page_range = _page_range(pages)
     if page_range and llm is None:
         raise typer.BadParameter("--pages needs --llm, which finds the pages")
+    if goal is not None and llm is None:
+        raise typer.BadParameter("--goal needs --llm, which reads it")
     navigator = (
         Navigator(
             llm=_llm(llm, llm_base_url, llm_api_key),
+            goal=goal,
             pages=page_range,
             max_load_more=load_more,
         )

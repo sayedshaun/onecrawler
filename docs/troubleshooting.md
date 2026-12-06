@@ -92,7 +92,7 @@ Every page gives a result; one that failed says why under `error`:
 
 | `error` begins with | Means |
 | --- | --- |
-| `Could not load the page: The server answered 404` | The server answered with an error status; a 4xx is not tried again |
+| `Could not load the page: The server answered 404` | The server answered with an error status; a 4xx other than 408 and 429 is not tried again. For many `429` answers, lower `concurrency` |
 | `Could not load the page: ...` | The load timed out or failed after every retry |
 | `Could not read the page: ...` | The page loaded but reading it failed |
 | `The page has no text` | The page loaded but had nothing to read |
