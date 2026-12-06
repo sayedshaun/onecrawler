@@ -9,6 +9,7 @@ import random
 from fnmatch import fnmatchcase
 from urllib.parse import urlparse
 
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 
 logger = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ async def human_scroll(page: Page, max_scrolls: int = MAX_SCROLLS) -> None:
                 break
             last_height = new_height
 
-    except Exception as e:
+    except PlaywrightError as e:
         logger.warning(f"Scroll error: {e}")
 
 
@@ -68,7 +69,7 @@ async def human_mouse_move(page: Page) -> None:
             )
             await asyncio.sleep(random.uniform(MIN_MOUSE_SLEEP, MAX_MOUSE_SLEEP))
 
-    except Exception as e:
+    except PlaywrightError as e:
         logger.warning(f"Error during human-like mouse movement: {e}")
 
 

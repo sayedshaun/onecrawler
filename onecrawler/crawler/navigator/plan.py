@@ -3,9 +3,9 @@
 A page with fewer than ``MIN_ITEMS`` item links is not the listing a plan was made for.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
-from collections.abc import Callable
 
 from pydantic import BaseModel
 

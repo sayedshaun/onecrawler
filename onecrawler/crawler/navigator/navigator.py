@@ -16,8 +16,8 @@ import contextlib
 import logging
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 from pydantic import BaseModel
@@ -357,8 +357,10 @@ async def _check_load_more(
             await page.goto(url)
     if clicked.left_page:
         return [
-            f"load_more {plan.load_more!r} {_LEFT_PAGE} for {clicked.left_page}; a "
-            "link to another page of the list belongs in next_page"
+            (
+                f"load_more {plan.load_more!r} {_LEFT_PAGE} for {clicked.left_page}; a "
+                "link to another page of the list belongs in next_page"
+            )
         ]
     if clicked.clicks == 0:
         return [f"load_more {plan.load_more!r} could not be clicked"]

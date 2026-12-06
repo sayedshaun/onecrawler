@@ -7,9 +7,9 @@ progress bar cell fills from the bottom up, so the bar edges forward smoothly.
 import logging
 import time
 from collections import deque
+from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
-from collections.abc import Iterator
 from urllib.parse import urlparse
 
 from rich.console import Console, Group

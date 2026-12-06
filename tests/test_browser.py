@@ -23,9 +23,11 @@ class TestGoogleChromeStart:
         playwright, starter = _fake_playwright(launch)
 
         browser = GoogleChrome(Browser())
-        with patch("onecrawler.browser.async_playwright", return_value=starter):
-            with pytest.raises(RuntimeError, match="Executable doesn't exist"):
-                await browser.start()
+        with (
+            patch("onecrawler.browser.async_playwright", return_value=starter),
+            pytest.raises(RuntimeError, match="Executable doesn't exist"),
+        ):
+            await browser.start()
 
         playwright.stop.assert_awaited_once()
         assert browser.playwright is None
@@ -38,9 +40,11 @@ class TestGoogleChromeStart:
         playwright, starter = _fake_playwright(AsyncMock(return_value=chromium))
 
         browser = GoogleChrome(Browser())
-        with patch("onecrawler.browser.async_playwright", return_value=starter):
-            with pytest.raises(RuntimeError, match="bad proxy"):
-                await browser.start()
+        with (
+            patch("onecrawler.browser.async_playwright", return_value=starter),
+            pytest.raises(RuntimeError, match="bad proxy"),
+        ):
+            await browser.start()
 
         chromium.close.assert_awaited_once()
         playwright.stop.assert_awaited_once()
@@ -54,7 +58,7 @@ class TestProxyRotation:
         pool = ProxyPool.from_urls(
             ["http://proxy-1.test:8080", "http://user:pass@proxy-2.test:8080"]
         )
-        first, second = pool.proxies
+        first, _second = pool.proxies
         chromium = MagicMock()
         contexts = []
 

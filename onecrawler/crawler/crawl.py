@@ -1,15 +1,17 @@
 import logging
 import sys
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import replace
 from typing import Literal
-from collections.abc import AsyncGenerator, Callable
 from urllib.parse import urlparse
 
+from playwright.async_api import Error as PlaywrightError
+
 from ..browser import close_quietly
+from ..filters import AND, by_date
 from ..settings.crawler import Settings
 from ..settings.llm import LLM
 from ..settings.navigator import Navigator as NavigatorSettings
-from ..filters import AND, by_date
 from .engine import ReadingEngine
 from .link.helper import (
     act_human_after_parse,
@@ -166,7 +168,7 @@ class CrawlerRuntime(CrawlRuntime):
         except LLMConfigurationError:
             raise
         except Exception as e:
-            logger.warning("Could not read %s: %s", url, e)
+            logger.warning("Could not read %s: %s", url, e, exc_info=True)
             content = failed_result(url, f"Could not read the page: {reason(e)}")
 
         if self.keep_html and html is not None:
@@ -262,7 +264,7 @@ class CrawlerRuntime(CrawlRuntime):
         except PageStatusError as e:
             logger.info("Leaving out %s: %s", url, e)
             return e
-        except Exception as e:
+        except PlaywrightError as e:
             logger.warning("Failed to load %s: %s", url, reason(e))
             return e
 
@@ -278,7 +280,7 @@ class CrawlerRuntime(CrawlRuntime):
             return None
         try:
             return await browser.new_page()
-        except Exception as e:
+        except PlaywrightError as e:
             logger.debug("No page through another proxy (%s); retrying as before", e)
             return None
 

@@ -1,7 +1,7 @@
 import inspect
 import time
-from typing import Any
 from collections.abc import Callable
+from typing import Any
 
 
 async def calculate_execution_time(

@@ -5,9 +5,9 @@ import asyncio
 import types
 
 import pytest
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from onecrawler.crawler.crawl import CrawlerRuntime
-from onecrawler.crawler.navigator import load_more as load_more_module
 from onecrawler.crawler.navigator import (
     NavigationPlan,
     Navigator,
@@ -15,6 +15,7 @@ from onecrawler.crawler.navigator import (
     page_url,
     url_shape,
 )
+from onecrawler.crawler.navigator import load_more as load_more_module
 from onecrawler.crawler.navigator.dom import (
     find,
     link_urls,
@@ -733,7 +734,9 @@ class TestPageRange:
 
     async def test_each_load_more_click_is_a_page(self):
         batches = [[f"{SITE}/politics/{n}"] for n in range(1, 6)]
-        visit = Visit("listing", sum(batches, []), [], [], batches)
+        visit = Visit(
+            "listing", [link for batch in batches for link in batch], [], [], batches
+        )
         navigator = FakeNavigator(visit)
         runtime = _runtime(navigator, listing_pages=(2, 3))
 
@@ -795,7 +798,7 @@ class FlakyPage:
     async def goto(self, url, wait_until=None, timeout=None):
         self.timeouts.append(timeout)
         if len(self.timeouts) <= self.failures:
-            raise TimeoutError(f"Timeout {timeout}ms exceeded.")
+            raise PlaywrightTimeoutError(f"Timeout {timeout}ms exceeded.")
 
 
 class TestPageLoads:
@@ -816,7 +819,7 @@ class TestPageLoads:
         page = FlakyPage(failures=5)
 
         assert isinstance(
-            await self._runtime(attempts=2)._load(LIST, page), TimeoutError
+            await self._runtime(attempts=2)._load(LIST, page), PlaywrightTimeoutError
         )
         assert page.timeouts == [30000, 60000]
 
@@ -836,7 +839,7 @@ class TestPageLoads:
         runtime = self._runtime(attempts=2)
         runtime.pool = types.SimpleNamespace(browser=ProxyBrowser([second]))
 
-        assert isinstance(await runtime._load(LIST, first), TimeoutError)
+        assert isinstance(await runtime._load(LIST, first), PlaywrightTimeoutError)
         assert second.closed and not first.closed
 
 

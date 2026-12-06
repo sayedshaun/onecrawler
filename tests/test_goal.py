@@ -60,7 +60,7 @@ class TestReadGoal:
         assert read.topic == "COVID-19"
         assert read.dates == (date(2020, 1, 1), date(2020, 12, 31))
         assert read.pages == (5, 20)
-        message, goal, understood = logger.info.call_args.args
+        message, _goal, understood = logger.info.call_args.args
         assert "understood as" in message
         assert understood == (
             "topic='COVID-19', dates=2020-01-01 to 2020-12-31, pages=5-20"
@@ -124,9 +124,11 @@ class TestReadGoal:
         navigator = Navigator(llm=_LLM, goal="COVID-19 news")
         with _asking(None, _reply("COVID-19")):
             assert (await read_goal(AsyncMock(), navigator)).topic == "COVID-19"
-        with _asking(None, None):
-            with pytest.raises(GoalError, match="could not read the goal"):
-                await read_goal(AsyncMock(), navigator)
+        with (
+            _asking(None, None),
+            pytest.raises(GoalError, match="could not read the goal"),
+        ):
+            await read_goal(AsyncMock(), navigator)
 
     def test_describe_says_what_is_kept(self):
         goal = Goal(topic="x", dates=(None, date(2020, 12, 31)))
@@ -215,10 +217,10 @@ class TestCrawlerWithAGoal:
             _asking(None, None),
             patch("onecrawler.crawler.crawl.ModelManager"),
             patch("onecrawler.crawler.crawl.BrowserPool") as pool_cls,
+            pytest.raises(GoalError),
         ):
-            with pytest.raises(GoalError):
-                await crawler.run(
-                    "https://example.com", navigator=Navigator(llm=_LLM, goal="x")
-                )
+            await crawler.run(
+                "https://example.com", navigator=Navigator(llm=_LLM, goal="x")
+            )
 
         pool_cls.assert_not_called()

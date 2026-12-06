@@ -41,9 +41,6 @@ def by_date(
 
         if start_dt and dt < start_dt:
             return False
-        if end_dt and dt > end_dt:
-            return False
-
-        return True
+        return not (end_dt and dt > end_dt)
 
     return _filter

@@ -5,11 +5,11 @@ docstring formatter would break their URLs apart.
 """
 
 import sys
+from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
-from collections.abc import AsyncIterator, Callable
 from urllib.parse import urlparse
 
 import typer
@@ -45,12 +45,12 @@ app = typer.Typer(
 )
 
 
-class Follow(str, Enum):
+class Follow(StrEnum):
     site = "site"
     page = "page"
 
 
-class Content(str, Enum):
+class Content(StrEnum):
     article = "article"
     page = "page"
 
@@ -483,13 +483,13 @@ def crawl(
         strip_links=strip_links,
         keep_html=keep_html,
     )
-    scope = dict(
-        max_pages=DEFAULT_MAX_PAGES if limit is None else limit,
-        follow=follow.value,
-        include_urls=include,
-        exclude_urls=exclude,
-        navigator=navigator,
-    )
+    scope = {
+        "max_pages": DEFAULT_MAX_PAGES if limit is None else limit,
+        "follow": follow.value,
+        "include_urls": include,
+        "exclude_urls": exclude,
+        "navigator": navigator,
+    }
     sink = _destination(output, json_output)
     display = _display(sink, quiet, verbose)
 
@@ -533,7 +533,7 @@ def links(
     [dim]onecrawler links https://example.com -i '/blog/*' > urls.txt[/dim]
     """
     settings = _settings(verbose, quiet, show_browser, timeout, concurrency=concurrency)
-    scope = dict(max_pages=limit, include_urls=include, exclude_urls=exclude)
+    scope = {"max_pages": limit, "include_urls": include, "exclude_urls": exclude}
     sink = _destination(output, json_output)
     display = _display(sink, quiet, verbose)
 

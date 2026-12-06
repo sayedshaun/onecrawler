@@ -1,6 +1,7 @@
 import asyncio
 import logging
 
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page
 
 from ..browser import close_quietly
@@ -97,7 +98,7 @@ class BrowserPool:
 
         try:
             fresh_page = await self.browser.new_page()
-        except Exception as e:
+        except PlaywrightError as e:
             logger.warning(
                 "Failed to replenish browser pool slot, retrying in the "
                 "background for up to %ss: %s",
@@ -144,7 +145,7 @@ class BrowserPool:
 
             try:
                 fresh_page = await self.browser.new_page()
-            except Exception as e:
+            except PlaywrightError as e:
                 last_error = e
                 logger.warning("Still failed to replenish browser pool slot: %s", e)
                 await asyncio.sleep(min(delay, remaining))

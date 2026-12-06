@@ -9,12 +9,13 @@ import asyncio
 import logging
 import re
 import zlib
-from datetime import date
 from collections.abc import Callable
+from datetime import date
 from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
 from curl_cffi.requests import AsyncSession
+from curl_cffi.requests.exceptions import RequestException
 from lxml import etree
 
 from ...proxy.pool import ProxyPool
@@ -40,13 +41,13 @@ SITEMAP_USER_AGENT = (
     "+https://github.com/sayedshaun/onecrawler)"
 )
 
-_SAFE_XML_PARSER_KWARGS = dict(
-    resolve_entities=False,
-    no_network=True,
-    dtd_validation=False,
-    load_dtd=False,
-    huge_tree=False,
-)
+_SAFE_XML_PARSER_KWARGS = {
+    "resolve_entities": False,
+    "no_network": True,
+    "dtd_validation": False,
+    "load_dtd": False,
+    "huge_tree": False,
+}
 
 _MAX_SITEMAP_DECOMPRESSED_SIZE = 50 * 1024 * 1024
 
@@ -148,7 +149,7 @@ class HTTPClient:
                     ):
                         try:
                             data = _safe_gzip_decompress(data)
-                        except Exception:
+                        except (zlib.error, ValueError):
                             logger.debug(f"Not gzip, using as is: {url}")
                     return data
 
@@ -164,9 +165,9 @@ class HTTPClient:
             except TimeoutError:
                 self.proxy_pool.failed(proxy)
                 logger.warning(f"Timeout for {url} (attempt {attempt})")
-            except Exception as e:
+            except RequestException as e:
                 self.proxy_pool.failed(proxy)
-                logger.warning(f"Unexpected error for {url}: {e} (attempt {attempt})")
+                logger.warning(f"Request error for {url}: {e} (attempt {attempt})")
 
             if attempt < self.max_retries:
                 await asyncio.sleep(self.retry_delay * attempt)
@@ -333,6 +334,7 @@ class SitemapParser:
                     try:
                         records, child_sitemaps = task.result()
                     except Exception:
+                        logger.warning("A sitemap could not be read", exc_info=True)
                         continue
                     all_records.extend(records)
                     if records and on_records is not None:
@@ -525,9 +527,9 @@ class HTMLCrawler:
     def _extract_links(html: str, page_url: str, base_url: str) -> list[str]:
         """Extracts all same-origin href links from HTML."""
         links = []
-        for match in re.finditer(r'href=["\']([^"\'#\s]+)', html, re.I):
+        for match in re.finditer(r'href=["\']([^"\'#\s]+)', html, re.IGNORECASE):
             href = match.group(1).strip()
-            if href.startswith("mailto:") or href.startswith("javascript:"):
+            if href.startswith(("mailto:", "javascript:")):
                 continue
             abs_url = urljoin(page_url, href)
             if is_same_origin(abs_url, base_url):
@@ -634,7 +636,7 @@ class SiteMap:
         if max_urls < 0:
             raise ValueError(f"max_urls must be >= 0, got {max_urls}")
         if isinstance(include_urls, str):
-            raise ValueError(
+            raise TypeError(
                 f"include_urls must be a list of patterns, such as [{include_urls!r}]"
             )
         base_url = self._normalize_base(url)

@@ -90,13 +90,10 @@ class CrawlRuntime:
                 continue
 
             try:
-                page = await self._acquire_page(url)
+                page = await self._acquire_page()
             except BrowserPoolExhausted:
                 await self._release_worker_slot()
                 raise
-            if page is None:
-                await self._release_worker_slot()
-                continue
 
             try:
                 await self._process_url(url, page)
@@ -108,7 +105,11 @@ class CrawlRuntime:
                 self.stop_event.set()
             except Exception as e:
                 logger.warning(
-                    "Worker error processing %s: [%s] %s", url, type(e).__name__, e
+                    "Worker error processing %s: [%s] %s",
+                    url,
+                    type(e).__name__,
+                    e,
+                    exc_info=True,
                 )
             finally:
                 await self.pool.release(page)
@@ -130,8 +131,8 @@ class CrawlRuntime:
         async with self._active_lock:
             self._active_workers -= 1
 
-    async def _acquire_page(self, url: str):
-        """A page from the pool, or None to skip ``url``.
+    async def _acquire_page(self):
+        """A page from the pool.
 
         Raises:
             BrowserPoolExhausted: When the pool can give no more pages, which ends
@@ -144,9 +145,6 @@ class CrawlRuntime:
             self._fatal_error = e
             self.stop_event.set()
             raise
-        except Exception as e:
-            logger.warning("Failed to acquire page for %s: %s", url, e)
-            return None
 
     def _link_allowed(self, link: str) -> bool:
         """Whether ``link`` passes include/exclude; the spider has checked its
@@ -157,15 +155,13 @@ class CrawlRuntime:
         return cached
 
     def _compute_link_allowed(self, link: str) -> bool:
-        if self.include_urls and not wildcard_link_match(
+        included = not self.include_urls or wildcard_link_match(
             link, self.base_prefix, self.include_urls
-        ):
-            return False
-        if self.exclude_urls and wildcard_link_match(
+        )
+        excluded = bool(self.exclude_urls) and wildcard_link_match(
             link, self.base_prefix, self.exclude_urls
-        ):
-            return False
-        return True
+        )
+        return included and not excluded
 
     def _settle_origin(self, final_url: str) -> None:
         """Re-anchors the crawl on the origin the first page landed on.

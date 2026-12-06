@@ -10,9 +10,11 @@ scroll; only when that brings nothing either has the list nothing left to load.
 import asyncio
 import contextlib
 import logging
-from dataclasses import dataclass, field
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from urllib.parse import urldefrag
+
+from playwright.async_api import Error as PlaywrightError
 
 from .dom import attempts
 
@@ -119,7 +121,7 @@ async def _click(page, xpath: str) -> bool:
             await target.scroll_into_view_if_needed(timeout=CLICK_TIMEOUT_MS)
             await target.click(timeout=CLICK_TIMEOUT_MS)
             return True
-        except Exception as exc:
+        except PlaywrightError as exc:
             logger.debug("Clicking %s failed: %s", candidate, exc)
     return False
 

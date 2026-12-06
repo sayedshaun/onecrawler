@@ -3,6 +3,7 @@ import types
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from playwright.async_api import Error as PlaywrightError
 
 from onecrawler.crawler.crawl import Crawler, CrawlerRuntime
 from onecrawler.crawler.scope import NO_LIMIT
@@ -210,21 +211,23 @@ class TestCrawler:
         assert kwargs["listing_pages"] == (2, 3)
 
     @pytest.mark.parametrize(
-        "kwargs",
+        ("kwargs", "error"),
         [
-            {"follow": "everywhere"},
-            {"max_pages": -1},
-            {"include_urls": "/news/*"},
-            {"exclude_urls": "/tag/*"},
+            ({"follow": "everywhere"}, ValueError),
+            ({"max_pages": -1}, ValueError),
+            ({"include_urls": "/news/*"}, TypeError),
+            ({"exclude_urls": "/tag/*"}, TypeError),
         ],
     )
     @pytest.mark.asyncio
-    async def test_bad_arguments_raise_before_any_page_loads(self, kwargs):
+    async def test_bad_arguments_raise_before_any_page_loads(self, kwargs, error):
         crawler = Crawler(Settings())
         crawler._closed = False
-        with patch("onecrawler.crawler.crawl.BrowserPool") as pool_cls:
-            with pytest.raises(ValueError):
-                await crawler.run("https://example.com", **kwargs)
+        with (
+            patch("onecrawler.crawler.crawl.BrowserPool") as pool_cls,
+            pytest.raises(error),
+        ):
+            await crawler.run("https://example.com", **kwargs)
 
         pool_cls.assert_not_called()
 
@@ -313,7 +316,7 @@ class TestCrawlerRuntime:
     @pytest.mark.asyncio
     async def test_a_page_that_fails_to_load_is_an_error_result(self):
         runtime = _runtime(
-            ["https://example.com/a"], page=FakePage([RuntimeError("net::ERR\nlog")])
+            ["https://example.com/a"], page=FakePage([PlaywrightError("net::ERR\nlog")])
         )
 
         (result,) = await runtime.run()
@@ -375,7 +378,7 @@ class TestCrawlerRuntime:
 
     @pytest.mark.asyncio
     async def test_stream_yields_results_and_failures(self):
-        page = FakePage([200, RuntimeError("down")])
+        page = FakePage([200, PlaywrightError("down")])
         runtime = _runtime(
             ["https://example.com/a", "https://example.com/b"],
             page=page,

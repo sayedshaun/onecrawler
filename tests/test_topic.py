@@ -25,7 +25,6 @@ from tests.test_navigator import (
     same_site,
 )
 
-
 # No "load more", so checking the plan clicks nothing and waits for nothing.
 PLAN = GOOD.model_copy(update={"load_more": ""})
 

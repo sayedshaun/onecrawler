@@ -1,8 +1,8 @@
 import asyncio
 import contextlib
 import logging
-from typing import Any
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 logger = logging.getLogger(__name__)
 

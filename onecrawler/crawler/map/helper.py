@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from urllib.parse import urlparse, urlunparse
 
 SITEMAP_NS = {
@@ -88,7 +88,7 @@ def looks_like_sitemap(url: str) -> bool:
         bool: True if the URL likely points to a sitemap, False otherwise.
     """
     path = urlparse(url).path.lower()
-    return path.endswith(".xml") or "sitemap" in path or path.endswith(".xml.gz")
+    return path.endswith((".xml", ".xml.gz")) or "sitemap" in path
 
 
 def is_xml_url(url: str) -> bool:
@@ -101,4 +101,4 @@ def is_xml_url(url: str) -> bool:
         bool: True if the URL ends in .xml or .xml.gz, False otherwise.
     """
     path = urlparse(url).path.lower()
-    return path.endswith(".xml") or path.endswith(".xml.gz")
+    return path.endswith((".xml", ".xml.gz"))

@@ -38,7 +38,7 @@ def check_scope(
         ("exclude_urls", exclude_urls),
     ):
         if isinstance(patterns, str):
-            raise ValueError(
+            raise TypeError(
                 f"{name} must be a list of patterns, such as [{patterns!r}]"
             )
     if max_pages is None:

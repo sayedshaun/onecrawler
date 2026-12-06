@@ -78,22 +78,20 @@ async def extract_url_from_current_page(
 
             logger.debug(f"Considering URL: {href}")
 
-            if include_urls:
-                if not wildcard_link_match(
-                    href,
-                    base_prefix,
-                    include_urls,
-                ):
-                    continue
+            if include_urls and not wildcard_link_match(
+                href,
+                base_prefix,
+                include_urls,
+            ):
+                continue
 
-            if exclude_urls:
-                if wildcard_link_match(
-                    href,
-                    base_prefix,
-                    exclude_urls,
-                ):
-                    logger.debug(f"Excluded URL: {href}")
-                    continue
+            if exclude_urls and wildcard_link_match(
+                href,
+                base_prefix,
+                exclude_urls,
+            ):
+                logger.debug(f"Excluded URL: {href}")
+                continue
 
             links.add(href)
 

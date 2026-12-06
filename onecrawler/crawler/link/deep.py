@@ -1,4 +1,7 @@
 import logging
+
+from playwright.async_api import Error as PlaywrightError
+
 from ..runtime import CrawlRuntime
 from .helper import act_human_after_parse, act_human_before_parse
 
@@ -13,7 +16,7 @@ class BFSRuntime(CrawlRuntime):
     async def _process_url(self, url: str, page) -> None:
         try:
             await page.goto(url, wait_until=self.wait_until, timeout=self.timeout)
-        except Exception as e:
+        except PlaywrightError as e:
             logger.warning("Failed to load %s: %s", url, e)
             return
 

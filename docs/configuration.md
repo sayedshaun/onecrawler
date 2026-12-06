@@ -49,12 +49,12 @@ the same, without `navigator` and `filters`.
 async with Crawler(settings) as crawler:
     pages = await crawler.run(
         "https://example.com/news",
-        max_pages=50,            # None: 50, or every page of navigator.pages
-        follow="site",           # "site": follow links across the site; "page": only the start page's links
+        max_pages=50,  # None: 50, or every page of navigator.pages
+        follow="site",  # "site": follow links across the site; "page": only the start page's links
         include_urls=["/news/*"],
         exclude_urls=["/tag/*"],
-        navigator=None,          # Navigator(llm=...): its LLM plans listing pages
-        filters=None,            # keep only results this returns True for
+        navigator=None,  # Navigator(llm=...): its LLM plans listing pages
+        filters=None,  # keep only results this returns True for
     )
 ```
 
@@ -116,8 +116,10 @@ With `navigator` and a page range, listing pages are not scrolled even with
 ```python
 from onecrawler import LLM
 
-llm = LLM("gpt-4o-mini")                                    # OpenAI, key from ONECRAWLER_API_KEY
-llm = LLM("my-model", base_url="http://localhost:8080/v1")  # any OpenAI-compatible server
+llm = LLM("gpt-4o-mini")  # OpenAI, key from ONECRAWLER_API_KEY
+llm = LLM(
+    "my-model", base_url="http://localhost:8080/v1"
+)  # any OpenAI-compatible server
 llm = LLM("gemini-2.5-flash", provider="google", api_key="...")
 llm = LLM("llama3:8b", provider="ollama", base_url="http://localhost:11434/")
 llm = LLM("claude-haiku-5-5", provider="anthropic", api_key="...")

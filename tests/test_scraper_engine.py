@@ -4,6 +4,7 @@ import asyncio
 import types
 
 import pytest
+from playwright.async_api import Error as PlaywrightError
 
 from onecrawler.crawler.engine import Scraper
 from onecrawler.crawler.scraper.genai.calls import LLMConfigurationError
@@ -105,7 +106,7 @@ async def test_one_url_gives_a_list_of_one():
 @pytest.mark.asyncio
 async def test_a_page_that_fails_to_load_gives_an_error_result():
     scraper = _make_scraper(
-        {"https://example.com/a": [RuntimeError("net::ERR_FAILED\ncall log")] * 2}
+        {"https://example.com/a": [PlaywrightError("net::ERR_FAILED\ncall log")] * 2}
     )
 
     (result,) = await scraper.run(["https://example.com/a"])

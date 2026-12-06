@@ -5,6 +5,7 @@ import logging
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import async_playwright
 
 from .settings.browser import Browser
@@ -35,7 +36,7 @@ async def close_quietly(target) -> None:
             type(target).__name__,
             CLOSE_TIMEOUT,
         )
-    except Exception as exc:
+    except PlaywrightError as exc:
         logger.debug("Closing a %s failed: %s", type(target).__name__, exc)
 
 
@@ -96,17 +97,17 @@ class GoogleChrome:
         CSP and HTTPS errors are ignored: a crawl reads pages as they render, broken
         certificates and strict content policies included.
         """
-        return dict(
-            viewport=self.settings.viewport,
-            locale=self.settings.locale,
-            timezone_id=self.settings.timezone,
-            user_agent=self.settings.user_agent,
-            bypass_csp=True,
-            ignore_https_errors=True,
-            extra_http_headers=self.settings.headers,
-            storage_state=self.settings.storage_state,
-            proxy=proxy.as_playwright() if proxy else None,
-        )
+        return {
+            "viewport": self.settings.viewport,
+            "locale": self.settings.locale,
+            "timezone_id": self.settings.timezone,
+            "user_agent": self.settings.user_agent,
+            "bypass_csp": True,
+            "ignore_https_errors": True,
+            "extra_http_headers": self.settings.headers,
+            "storage_state": self.settings.storage_state,
+            "proxy": proxy.as_playwright() if proxy else None,
+        }
 
     async def start(self):
         """Starts the browser and creates a new context.

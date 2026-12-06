@@ -186,9 +186,11 @@ onecrawler extract pages.jsonl --schema schema.py:Section -m gpt-4o-mini -o stor
 # schema.py
 from pydantic import BaseModel
 
+
 class Story(BaseModel):
     title: str
     link: str | None = None
+
 
 class Section(BaseModel):
     stories: list[Story]

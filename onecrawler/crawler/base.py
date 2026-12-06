@@ -1,6 +1,6 @@
 import logging
 from abc import ABC
-from typing import Any
+from types import TracebackType
 
 
 class BaseEngine(ABC):
@@ -38,7 +38,7 @@ class BaseEngine(ABC):
         self,
         exc_type: type[BaseException] | None,
         exc: BaseException | None,
-        tb: Any,
+        tb: TracebackType | None,
     ):
         """Closes the engine when exiting the context.
 
@@ -59,7 +59,6 @@ class BaseEngine(ABC):
         Override this method in subclasses to perform any necessary setup before the
         engine starts running.
         """
-        pass
 
     async def close(self):
         """Cleans up engine resources.
@@ -67,7 +66,6 @@ class BaseEngine(ABC):
         Override this method in subclasses to perform any necessary cleanup after the
         engine finishes running.
         """
-        pass
 
     def _ensure_open(self):
         """Ensures that the engine is currently open.

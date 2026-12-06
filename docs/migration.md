@@ -18,7 +18,9 @@ settings = Settings(
     link_extraction_limit=100,
     include_link_patterns=["/news/*"],
     scraping_strategy="genai",
-    genai=LLMSettings(provider="openai", model_name="gpt-4o-mini", output_schema=Article),
+    genai=LLMSettings(
+        provider="openai", model_name="gpt-4o-mini", output_schema=Article
+    ),
     proxies=[ProxySettings(server="http://proxy.example:8080")],
     max_retries=3,
 )
