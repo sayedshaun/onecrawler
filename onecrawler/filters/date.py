@@ -12,10 +12,8 @@ def by_date(
 ) -> Callable[[dict], bool]:
     """Filter items by YYYY-MM-DD date range.
 
-    Reads the first present field in `fields` (default: publication ``date``,
-    then ``filedate``). Note ``filedate`` is the extraction/download date, so
-    ``date`` is checked first to filter by publication rather than crawl time.
-    Items with no parseable date are excluded.
+    Reads the first present field in `fields` (default: the publication
+    ``date``). Items with no parseable date are excluded.
 
     Args:
         start (Optional[str]): Inclusive lower bound, as ``YYYY-MM-DD``.

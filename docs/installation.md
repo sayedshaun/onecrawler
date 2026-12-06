@@ -38,11 +38,12 @@ python -m playwright install --with-deps chromium
     sandbox restrictions. Start with `python -m playwright install --with-deps
     chromium` in those environments.
 
-## GenAI Extraction
+## LLM Extraction
 
-GenAI extraction needs no extra install — its dependencies ship with the
-default package. It only requires access to a provider: an API key for
-OpenAI or Google, or a running Ollama instance.
+Filling a `schema` with an LLM needs no extra install — its dependencies ship with
+the default package. It only needs a model to call: an API key for OpenAI or Google,
+a running Ollama instance, or any OpenAI-compatible server. The key can be passed as
+`LLM(api_key=...)` or set in the `ONECRAWLER_API_KEY` environment variable.
 
 ## Install From Source
 
@@ -67,12 +68,12 @@ import onecrawler
 print(onecrawler.__version__)
 ```
 
-For browser workflows, run a small shallow extraction against a site you control or a
+For browser workflows, run a small `LinkExtractor` run with `follow="page"` against a site you control or a
 stable public page.
 
 ## Environment Notes
 
-Use a virtual environment for production jobs so browser binaries, optional GenAI
+Use a virtual environment for production jobs so browser binaries, LLM
 dependencies, and crawler versions are controlled.
 
 In CI or Docker, cache Playwright browsers if possible. Browser installation is often

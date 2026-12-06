@@ -15,10 +15,8 @@ import typer
 
 from ..crawler import Crawler, LinkExtractor, Scraper
 from ..crawler.map.sitemap import SiteMap
-from ..settings import BrowserSettings, Settings
-from ..settings.crawler import NO_LIMIT
-from ..settings.genai import LLMSettings
-from ..settings.sitemap import SitemapSettings
+from ..crawler.scope import DEFAULT_MAX_PAGES, NO_LIMIT, check_scope
+from ..settings import LLM, Browser, Navigator, Settings
 from ..version import __version__
 from .display import (
     Display,
@@ -46,25 +44,14 @@ app = typer.Typer(
 )
 
 
-class Strategy(str, Enum):
-    deep = "deep"
-    shallow = "shallow"
+class Follow(str, Enum):
+    site = "site"
+    page = "page"
 
 
-class Extractor(str, Enum):
-    heuristic = "heuristic"
-    markdownify = "markdownify"
-
-
-class Provider(str, Enum):
-    openai = "openai"
-    google = "google"
-    ollama = "ollama"
-
-
-class Format(str, Enum):
-    json = "json"
-    markdown = "markdown"
+class Content(str, Enum):
+    article = "article"
+    page = "page"
 
 
 def _http_url(value: str) -> str:
@@ -121,13 +108,12 @@ Concurrency = Annotated[
         rich_help_panel=_CRAWL,
     ),
 ]
-LinkStrategy = Annotated[
-    Strategy,
+FollowLinks = Annotated[
+    Follow,
     typer.Option(
-        "--strategy",
-        "-s",
-        help="[b]deep[/b] follows links page to page; [b]shallow[/b] reads only the "
-        "start page.",
+        "--follow",
+        help="[b]site[/b] follows links page to page; [b]page[/b] takes only the "
+        "start page's links.",
         rich_help_panel=_CRAWL,
     ),
 ]
@@ -151,22 +137,12 @@ Exclude = Annotated[
         rich_help_panel=_FILTER,
     ),
 ]
-ExtractWith = Annotated[
-    Extractor,
+PageContent = Annotated[
+    Content,
     typer.Option(
-        "--extractor",
-        "-x",
-        help="[b]heuristic[/b] pulls the main article; [b]markdownify[/b] converts "
-        "the whole page to Markdown, better for listings and docs.",
-        rich_help_panel=_EXTRACT,
-    ),
-]
-OutputFormat = Annotated[
-    Format,
-    typer.Option(
-        "--format",
-        "-f",
-        help="Content format for the heuristic extractor.",
+        "--content",
+        help="[b]article[/b] keeps the main text, or the whole page when it has "
+        "none; [b]page[/b] converts the whole page to Markdown.",
         rich_help_panel=_EXTRACT,
     ),
 ]
@@ -175,8 +151,8 @@ ExcludeSelector = Annotated[
     typer.Option(
         "--exclude-selector",
         metavar="CSS",
-        help="Strip elements matching this CSS selector before markdownify "
-        "converts the page, e.g. 'nav'. Repeatable.",
+        help="Remove elements matching this CSS selector before the page is "
+        "read, e.g. 'nav'. Repeatable.",
         rich_help_panel=_EXTRACT,
     ),
 ]
@@ -184,8 +160,8 @@ StripLinks = Annotated[
     bool,
     typer.Option(
         "--strip-links",
-        help="Leave link URLs (keeping their text) and images out of the content; "
-        "markdownify also drops menus and other page chrome.",
+        help="Leave link URLs (keeping their text), images, menus and other page "
+        "chrome out of the text.",
         rich_help_panel=_EXTRACT,
     ),
 ]
@@ -259,7 +235,7 @@ Timeout = Annotated[
 NavigateWith = Annotated[
     Optional[str],
     typer.Option(
-        "--ai-model",
+        "--llm",
         metavar="MODEL",
         help="Let this model plan the crawl: once per kind of listing page it "
         "names the item links, the next page, the [b]load more[/b] control and "
@@ -271,7 +247,7 @@ NavigateWith = Annotated[
 NavigateBaseUrl = Annotated[
     Optional[str],
     typer.Option(
-        "--ai-base-url",
+        "--llm-base-url",
         help="The OpenAI-compatible API to call, if not OpenAI's own.",
         rich_help_panel=_NAVIGATE,
         show_default=False,
@@ -280,7 +256,7 @@ NavigateBaseUrl = Annotated[
 NavigateApiKey = Annotated[
     Optional[str],
     typer.Option(
-        "--ai-api-key",
+        "--llm-api-key",
         envvar="ONECRAWLER_API_KEY",
         help="The provider's API key; not needed for a local server.",
         rich_help_panel=_NAVIGATE,
@@ -317,7 +293,7 @@ Pages = Annotated[
     typer.Option(
         "--pages",
         metavar="FIRST-LAST",
-        help="With --ai-model, keep only the stories on these pages of the list, "
+        help="With --llm, keep only the stories on these pages of the list, "
         "e.g. 10-15; each [b]load more[/b] click counts as a page.",
         rich_help_panel=_NAVIGATE,
         show_default=False,
@@ -325,18 +301,8 @@ Pages = Annotated[
 ]
 
 
-def _navigator(
-    model: Optional[str], base_url: Optional[str], api_key: Optional[str]
-) -> Optional[LLMSettings]:
-    if model is None:
-        return None
-    return LLMSettings(
-        provider="openai",
-        model_name=model,
-        base_url=base_url,
-        api_key=api_key,
-        provider_kwargs={"temperature": 0},
-    )
+def _llm(model: str, base_url: Optional[str], api_key: Optional[str]) -> LLM:
+    return LLM(model, base_url=base_url, api_key=api_key, options={"temperature": 0})
 
 
 def _version(value: bool) -> None:
@@ -368,14 +334,10 @@ def _settings(
     timeout: int = 30,
     **fields,
 ) -> Settings:
-    level = log_level(verbose, quiet)
-    setup_logging(level)
+    setup_logging(log_level(verbose, quiet))
     return Settings(
-        show_progress=False,
-        logging_level=level,
-        browser_settings=BrowserSettings(
-            headless=not show_browser, timeout=timeout * 1000
-        ),
+        timeout=timeout,
+        browser=Browser(headless=not show_browser),
         **fields,
     )
 
@@ -401,19 +363,30 @@ async def _emit(
     sink: Sink,
     display: Display,
     describe: Callable[[object], str],
-) -> None:
+) -> int:
+    """Writes every result, failed pages too, and returns how many failed."""
+    failed = 0
     # aclosing: an error raised here (a closed pipe, say) would otherwise leave the
     # generator, and the crawl workers behind it, running while the browser closes.
     async with aclosing(results):
         async for item in results:
             sink.write(item)
+            if isinstance(item, dict) and item.get("error") is not None:
+                failed += 1
             display.advance(describe(item))
+    return failed
 
 
 def _finish(
-    sink: Sink, display: Display, noun: str, url: str, output: Optional[Path]
+    sink: Sink,
+    display: Display,
+    noun: str,
+    url: str,
+    output: Optional[Path],
+    failed: int = 0,
 ) -> None:
-    if sink.count == 0:
+    found = sink.count - failed
+    if found == 0:
         error(
             f"No {noun}s found at {url}.",
             hint="Check that the URL loads in a browser; -v shows what happened.",
@@ -421,8 +394,13 @@ def _finish(
         raise CommandFailed()
 
     where = f" → {output}" if output else ""
-    plural = noun if sink.count == 1 else f"{noun}s"
-    display.success(f"{sink.count} {plural} from {urlparse(url).netloc}{where}")
+    plural = noun if found == 1 else f"{noun}s"
+    display.success(f"{found} {plural} from {urlparse(url).netloc}{where}")
+    if failed:
+        display.warning(
+            f"{failed} {noun if failed == 1 else noun + 's'} could not be read; "
+            'their results say why under "error".'
+        )
     if sink.is_preview and not display.quiet:
         console.print(
             "  [dim]Not saved: add -o results.jsonl to keep them, or --json "
@@ -433,7 +411,7 @@ def _finish(
 # Examples sit in the epilog: the docstring formatter would break their URLs apart.
 _CRAWL_EXAMPLES = (
     "[dim]onecrawler crawl https://example.com -n 20 -o pages.jsonl\n\n"
-    "onecrawler crawl https://example.com/news --ai-model gpt-4o-mini --pages 2-5"
+    "onecrawler crawl https://example.com/news --llm gpt-4o-mini --pages 2-5"
     "[/dim]"
 )
 
@@ -443,11 +421,10 @@ def crawl(
     url: Url,
     limit: CrawlLimit = None,
     concurrency: Concurrency = 10,
-    strategy: LinkStrategy = Strategy.deep,
+    follow: FollowLinks = Follow.site,
     include: Include = None,
     exclude: Exclude = None,
-    extractor: ExtractWith = Extractor.heuristic,
-    output_format: OutputFormat = Format.json,
+    content: PageContent = Content.article,
     exclude_selector: ExcludeSelector = None,
     strip_links: StripLinks = False,
     output: Output = None,
@@ -457,50 +434,62 @@ def crawl(
     quiet: Quiet = False,
     show_browser: ShowBrowser = False,
     timeout: Timeout = 30,
-    ai_model: NavigateWith = None,
-    ai_base_url: NavigateBaseUrl = None,
-    ai_api_key: NavigateApiKey = None,
+    llm: NavigateWith = None,
+    llm_base_url: NavigateBaseUrl = None,
+    llm_api_key: NavigateApiKey = None,
     load_more: LoadMore = 20,
     pages: Pages = None,
 ) -> None:
-    """Crawl a site from URL and extract the content of each page."""
+    """Crawl a site from URL and read each page it keeps."""
+    page_range = _page_range(pages)
+    if page_range and llm is None:
+        raise typer.BadParameter("--pages needs --llm, which finds the pages")
+    navigator = (
+        Navigator(
+            llm=_llm(llm, llm_base_url, llm_api_key),
+            pages=page_range,
+            max_load_more=load_more,
+        )
+        if llm
+        else None
+    )
     settings = _settings(
         verbose,
         quiet,
         show_browser,
         timeout,
-        link_extraction_limit=limit,
         concurrency=concurrency,
-        link_extraction_strategy=strategy.value,
-        include_link_patterns=include,
-        exclude_link_patterns=exclude,
-        scraping_strategy=extractor.value,
-        scraping_output_format=output_format.value,
+        content=content.value,
         exclude_selectors=exclude_selector,
         strip_links=strip_links,
         keep_html=keep_html,
-        navigator=_navigator(ai_model, ai_base_url, ai_api_key),
-        max_load_more=load_more,
-        listing_pages=_page_range(pages),
+    )
+    scope = dict(
+        max_pages=DEFAULT_MAX_PAGES if limit is None else limit,
+        follow=follow.value,
+        include_urls=include,
+        exclude_urls=exclude,
+        navigator=navigator,
     )
     sink = _destination(output, json_output)
     display = _display(sink, quiet, verbose)
 
     async def go() -> None:
+        failed = 0
         try:
-            cap = settings.link_extraction_limit
+            cap = check_scope(scope["max_pages"], follow.value, navigator)
             total = None if cap >= NO_LIMIT else cap
             with display.track(f"Crawling {urlparse(url).netloc}", total=total):
                 async with Crawler(settings) as crawler:
-                    await _emit(
-                        crawler.stream(url),
+                    failed = await _emit(
+                        crawler.stream(url, **scope),
                         sink,
                         display,
                         lambda item: page_line(item, url),
                     )
         finally:
             sink.close()
-        _finish(sink, display, "page", url, output)
+        _finish(sink, display, "page", url, output, failed)
 
     run(go())
 
@@ -510,7 +499,7 @@ def links(
     url: Url,
     limit: Limit = 50,
     concurrency: Concurrency = 10,
-    strategy: LinkStrategy = Strategy.deep,
+    follow: FollowLinks = Follow.site,
     include: Include = None,
     exclude: Exclude = None,
     output: Output = None,
@@ -520,32 +509,23 @@ def links(
     show_browser: ShowBrowser = False,
     timeout: Timeout = 30,
 ) -> None:
-    """List the links of a site, without extracting any content.
+    """List the links of a site, without reading the pages.
 
     [dim]onecrawler links https://example.com -i '/blog/*' > urls.txt[/dim]
     """
-    settings = _settings(
-        verbose,
-        quiet,
-        show_browser,
-        timeout,
-        link_extraction_limit=limit,
-        concurrency=concurrency,
-        link_extraction_strategy=strategy.value,
-        include_link_patterns=include,
-        exclude_link_patterns=exclude,
-    )
+    settings = _settings(verbose, quiet, show_browser, timeout, concurrency=concurrency)
+    scope = dict(max_pages=limit, include_urls=include, exclude_urls=exclude)
     sink = _destination(output, json_output)
     display = _display(sink, quiet, verbose)
 
     async def discovered(extractor: LinkExtractor) -> AsyncIterator[str]:
-        # Only the deep strategy streams; shallow reads one page and returns.
-        if strategy is Strategy.deep:
-            async with aclosing(extractor.stream(url)) as stream:
+        # Following the site streams; the start page alone is read in one go.
+        if follow is Follow.site:
+            async with aclosing(extractor.stream(url, **scope)) as stream:
                 async for link in stream:
                     yield link
             return
-        for link in await extractor.run(url):
+        for link in await extractor.run(url, follow="page", **scope):
             yield link
 
     async def go() -> None:
@@ -580,6 +560,7 @@ def sitemap(
             rich_help_panel=_CRAWL,
         ),
     ] = 500,
+    include: Include = None,
     output: Output = None,
     json_output: JsonOutput = False,
     verbose: Verbose = 0,
@@ -589,14 +570,16 @@ def sitemap(
 
     [dim]onecrawler sitemap https://example.com -o urls.json[/dim]
     """
-    settings = _settings(verbose, quiet, sitemap=SitemapSettings(max_pages=limit))
+    settings = _settings(verbose, quiet)
     sink = _destination(output, json_output)
     display = _display(sink, quiet, verbose)
 
     async def go() -> None:
         try:
             with display.track(f"Reading sitemaps of {urlparse(url).netloc}", None):
-                urls = await SiteMap(settings).run(url)
+                urls = await SiteMap(settings).run(
+                    url, max_urls=limit, include_urls=include
+                )
             for found in urls:
                 sink.write(found)
                 if display.show_items:
@@ -617,8 +600,7 @@ def scrape(
         ),
     ],
     concurrency: Concurrency = 10,
-    extractor: ExtractWith = Extractor.heuristic,
-    output_format: OutputFormat = Format.json,
+    content: PageContent = Content.article,
     exclude_selector: ExcludeSelector = None,
     strip_links: StripLinks = False,
     output: Output = None,
@@ -629,7 +611,7 @@ def scrape(
     show_browser: ShowBrowser = False,
     timeout: Timeout = 30,
 ) -> None:
-    """Extract the content of the given pages, without following their links.
+    """Read the given pages, without following their links.
 
     [dim]onecrawler scrape https://example.com/a https://example.com/b -o pages.json[/dim]
     """
@@ -639,8 +621,7 @@ def scrape(
         show_browser,
         timeout,
         concurrency=concurrency,
-        scraping_strategy=extractor.value,
-        scraping_output_format=output_format.value,
+        content=content.value,
         exclude_selectors=exclude_selector,
         strip_links=strip_links,
         keep_html=keep_html,
@@ -650,10 +631,11 @@ def scrape(
     first = urls[0]
 
     async def go() -> None:
+        failed = 0
         try:
             with display.track("Scraping", total=len(urls), exact_total=True):
                 async with Scraper(settings) as scraper:
-                    await _emit(
+                    failed = await _emit(
                         scraper.stream(urls),
                         sink,
                         display,
@@ -661,12 +643,7 @@ def scrape(
                     )
         finally:
             sink.close()
-        if 0 < sink.count < len(urls):
-            display.warning(
-                f"{len(urls) - sink.count} of {len(urls)} pages could not be "
-                "extracted; -v shows why."
-            )
-        _finish(sink, display, "page", first, output)
+        _finish(sink, display, "page", first, output, failed)
 
     run(go())
 

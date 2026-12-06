@@ -1,75 +1,44 @@
-"""Manually exercise the real Crawler class against a live URL.
+"""Run the Crawler against a live site.
 
-Defaults to https://quotes.toscrape.com, a free site built for scraping
-practice, so you only need to pass --limit/--concurrency. Pass --url to
-target a different site.
+Defaults to https://quotes.toscrape.com, a free site built for scraping practice.
 
 Usage:
-    python scripts/run_crawler.py [--url <url>] [--limit N] [--concurrency N]
+    uv run python scripts/run_crawler.py [--url <url>] [--limit N] [--concurrency N]
 
-Example:
-    python scripts/run_crawler.py --limit 100 --concurrency 5
-
-Requires a working Playwright/Chromium install (python -m playwright install
-chromium). Uses the heuristic strategy, so no API key is needed.
+Needs Chromium for Playwright (uv run playwright install chromium); no API key.
 """
 
 import argparse
 import asyncio
 
 from onecrawler import Crawler, Settings
-from onecrawler.utils import writter
+from onecrawler.utils import writer
 
 DEFAULT_URL = "https://quotes.toscrape.com"
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--url",
-        default=DEFAULT_URL,
-        help=f"URL to crawl (default: {DEFAULT_URL})",
-    )
-    parser.add_argument(
-        "--limit",
-        type=int,
-        default=100,
-        help="maximum number of links to extract (default: 100)",
-    )
-    parser.add_argument(
-        "--concurrency",
-        type=int,
-        default=5,
-        help="number of concurrent workers/pages (default: 5)",
-    )
+    parser.add_argument("--url", default=DEFAULT_URL, help="where to start")
+    parser.add_argument("--limit", type=int, default=100, help="pages to read, at most")
+    parser.add_argument("--concurrency", type=int, default=5, help="pages at once")
     return parser.parse_args()
 
 
 async def main():
     args = parse_args()
-    url, limit, concurrency = args.url, args.limit, args.concurrency
+    settings = Settings(concurrency=args.concurrency, progress=True)
 
-    settings = Settings(
-        scraping_strategy="heuristic",
-        scraping_output_format="markdown",
-        link_extraction_limit=limit,
-        concurrency=concurrency,
-        show_progress=True,
-        logging_level="INFO",
-    )
-
-    print(f"Crawling {url}  (limit={limit}, concurrency={concurrency})")
-
+    print(f"Crawling {args.url}  (limit={args.limit}, concurrency={args.concurrency})")
     async with Crawler(settings) as crawler:
-        results = await crawler.run(url)
+        pages = await crawler.run(args.url, max_pages=args.limit)
 
-    print(f"\nCrawled {len(results)} page(s):")
-    for item in results:
-        title = item.get("title") if isinstance(item, dict) else None
-        page_url = item.get("url") if isinstance(item, dict) else None
-        print(f"  - {page_url}  {f'({title})' if title else ''}")
+    print(f"\nCrawled {len(pages)} page(s):")
+    for page in pages:
+        note = page["error"] or page["title"] or ""
+        print(f"  - {page['url']}  {note}")
 
-    writter.dump_json(results, "crawled_results.json")
+    writer.dump_json(pages, "crawled_results.json")
     print("\nSaved results to crawled_results.json")
 
 

@@ -28,11 +28,14 @@ class TestByCosineSimilarity:
 
 
 class TestByDate:
-    def test_prefers_publication_date_over_filedate(self):
-        # `filedate` is the crawl/extraction date; publication `date` must win.
-        rec = {"date": "2020-05-01", "filedate": "2026-07-09"}
+    def test_reads_the_publication_date(self):
+        rec = {"date": "2020-05-01"}
         assert by_date("2020-01-01", "2021-01-01")(rec) is True
         assert by_date("2026-01-01", "2026-12-31")(rec) is False
+
+    def test_content_label_is_not_text(self):
+        # "content" names which text was kept, so it must never match a keyword.
+        assert by_cosine_similarity("article")({"content": "article"}) is False
 
     def test_missing_date_excluded(self):
         assert by_date("2020-01-01")({"text": "no date"}) is False

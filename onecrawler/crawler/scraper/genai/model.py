@@ -21,7 +21,7 @@ from deepharness import Gemini, Ollama, OpenAI
 from deepharness.providers import LLM
 from pydantic import BaseModel, ValidationError
 
-from ....settings.genai import LLMProvider
+from ....settings.llm import LLM as LLMSettings
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,7 @@ _JSON_REPLY = (
 
 _FENCED = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
 
-# provider_kwargs that reach the model; deepharness takes no others.
+# LLM options that reach the model; deepharness takes no others.
 _SENT = ("temperature", "reasoning_effort")
 
 
@@ -94,33 +94,50 @@ class ModelManager:
         self.provider_kwargs = provider_kwargs or {}
         self.model: LLM = self._build_model()
 
+    @classmethod
+    def from_llm(
+        cls, llm: LLMSettings, schema: Optional[Type[BaseModel]] = None
+    ) -> "ModelManager":
+        """The model ``llm`` names, asked for replies that fit ``schema``."""
+        return cls(
+            schema=schema,
+            model_provider=llm.provider,
+            model_name=llm.name,
+            api_key=llm.api_key,
+            base_url=llm.base_url,
+            provider_kwargs=llm.options,
+            timeout=llm.timeout,
+            think=llm.think,
+        )
+
     def _build_model(self) -> LLM:
         provider = self.model_provider
         options = self._options()
         if self.timeout:
             options["timeout"] = self.timeout
 
-        if provider == LLMProvider.OLLAMA:
+        if provider == "ollama":
             # Ollama's OpenAI-compatible endpoint lives under /v1.
             base_url = (self.base_url or "http://localhost:11434").rstrip("/")
             if not base_url.endswith("/v1"):
                 base_url += "/v1"
             return Ollama(self.model_name, base_url=base_url, **options)
 
-        if provider in {"gemini", LLMProvider.GOOGLE}:
+        if provider in {"gemini", "google"}:
             if self.base_url:
                 logger.warning("base_url is not used with Gemini")
             if options.pop("temperature", None) is not None:
                 logger.warning("temperature is not sent to Gemini")
             return Gemini(self.model_name, self.api_key, **options)
 
-        if provider == LLMProvider.OPENAI:
+        if provider == "openai":
             # A custom base_url means an OpenAI-compatible server (llama.cpp,
             # vLLM, LM Studio, ...), which is typically keyless. Only require a
             # key when targeting the real api.openai.com default.
             if not (self.api_key or self.base_url or os.environ.get("OPENAI_API_KEY")):
                 raise ValueError(
-                    "api_key is required for OpenAI. Set base_url to use a "
+                    "api_key is required for OpenAI: pass LLM(api_key=...) or set "
+                    "ONECRAWLER_API_KEY. Set base_url to use a "
                     "keyless OpenAI-compatible server (e.g. llama.cpp, vLLM)."
                 )
             return OpenAI(
@@ -133,7 +150,7 @@ class ModelManager:
         unsent = sorted(set(self.provider_kwargs) - set(_SENT))
         if unsent:
             logger.warning(
-                "provider_kwargs %s are not sent; only %s are", unsent, ", ".join(_SENT)
+                "LLM options %s are not sent; only %s are", unsent, ", ".join(_SENT)
             )
         options = {
             k: self.provider_kwargs[k] for k in _SENT if k in self.provider_kwargs

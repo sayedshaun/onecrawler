@@ -47,7 +47,7 @@ async def extract_url_from_current_page(
         await page.goto(
             url,
             wait_until=browser_settings.wait_until,
-            timeout=browser_settings.timeout,
+            timeout=browser.timeout_ms,
         )
 
         hrefs = await page.eval_on_selector_all(

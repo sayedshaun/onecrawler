@@ -37,7 +37,7 @@ async def ask(
         if status in _CONFIGURATION_STATUSES:
             raise LLMConfigurationError(
                 f"The LLM provider refused the request with {status}; check "
-                "api_key, model_name and base_url"
+                "the LLM's api_key, name and base_url"
             ) from exc
         logger.warning("LLM call failed: [%s] %s", type(exc).__name__, exc)
         logger.debug("LLM call failure detail", exc_info=True)

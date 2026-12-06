@@ -10,90 +10,64 @@ from playwright.async_api import Page
 logger = logging.getLogger(__name__)
 
 
-async def human_delay(min_s: float = 0.3, max_s: float = 1.2) -> None:
-    """Simulates a human-like delay between actions.
+# How a person browses, roughly: these keep human-like browsing slow enough to pass
+# for one without stalling a crawl.
+MIN_DELAY, MAX_DELAY = 0.3, 1.2
+MAX_SCROLLS = 50
+SCROLL_PAUSE = 1.0
+MIN_MOUSE_MOVES, MAX_MOUSE_MOVES = 5, 15
+MIN_MOUSE_STEPS, MAX_MOUSE_STEPS = 5, 20
+MIN_MOUSE_SLEEP, MAX_MOUSE_SLEEP = 0.1, 0.3
 
-    Args:
-        min_s (float): Minimum delay in seconds.
-        max_s (float): Maximum delay in seconds.
-    """
-    await asyncio.sleep(random.uniform(min_s, max_s))
+# The mouse area of a page opened with no viewport.
+FALLBACK_VIEWPORT = {"width": 1366, "height": 768}
 
 
-async def human_scroll(page: Page, max_scrolls: int = 10) -> None:
-    """Simulates human-like scrolling behavior on a page.
+async def act_human_before_parse(page: Page) -> None:
+    """Pauses, then scrolls to the bottom until the page stops growing, which loads lazy
+    and infinite lists."""
+    await asyncio.sleep(random.uniform(MIN_DELAY, MAX_DELAY))
+    await human_scroll(page, max_scrolls=MAX_SCROLLS)
 
-    Scrolls to the bottom of the page repeatedly until either the maximum
-    number of scrolls is reached or the page height stops increasing.
 
-    Args:
-        page (Page): The Playwright Page instance.
-        max_scrolls (int): The maximum number of scroll actions to perform.
-    """
+async def act_human_after_parse(page: Page) -> None:
+    """Moves the mouse about the page."""
+    await human_mouse_move(page)
+
+
+async def human_scroll(page: Page, max_scrolls: int = MAX_SCROLLS) -> None:
+    """Scrolls to the bottom of the page until it stops growing or ``max_scrolls``
+    scrolls are done."""
     try:
         last_height = await page.evaluate("document.body.scrollHeight")
 
         for _ in range(max_scrolls):
-            await page.evaluate(
-                """window.scrollTo( 0,
-
-                document.body.scrollHeight )
-                """
-            )
-
-            await asyncio.sleep(1)
+            await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+            await asyncio.sleep(SCROLL_PAUSE)
 
             new_height = await page.evaluate("document.body.scrollHeight")
-
             if new_height == last_height:
                 break
-
             last_height = new_height
 
     except Exception as e:
         logger.warning(f"Scroll error: {e}")
 
 
-async def human_mouse_move(
-    page: Page,
-    *,
-    min_mouse_moves: int,
-    max_mouse_moves: int,
-    mouse_width: int,
-    mouse_height: int,
-    min_mouse_steps: int,
-    max_mouse_steps: int,
-    min_mouse_sleep: float,
-    max_mouse_sleep: float,
-) -> None:
+async def human_mouse_move(page: Page) -> None:
+    """Moves the mouse to random points within the page's viewport."""
+    viewport = page.viewport_size or FALLBACK_VIEWPORT
     try:
-        for _ in range(
-            random.randint(
-                min_mouse_moves,
-                max_mouse_moves,
-            )
-        ):
-            x = random.randint(0, mouse_width)
-            y = random.randint(0, mouse_height)
-
+        for _ in range(random.randint(MIN_MOUSE_MOVES, MAX_MOUSE_MOVES)):
             await page.mouse.move(
-                x,
-                y,
-                steps=random.randint(
-                    min_mouse_steps,
-                    max_mouse_steps,
-                ),
+                random.randint(0, viewport["width"]),
+                random.randint(0, viewport["height"]),
+                steps=random.randint(MIN_MOUSE_STEPS, MAX_MOUSE_STEPS),
             )
-
-            await asyncio.sleep(
-                random.uniform(
-                    min_mouse_sleep,
-                    max_mouse_sleep,
-                )
-            )
+            await asyncio.sleep(random.uniform(MIN_MOUSE_SLEEP, MAX_MOUSE_SLEEP))
 
     except Exception as e:
-        logging.warning(f"Error during human-like mouse movement: {e}")
+        logger.warning(f"Error during human-like mouse movement: {e}")
 
 
 def wildcard_link_match(

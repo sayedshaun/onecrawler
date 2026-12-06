@@ -522,7 +522,7 @@ def _runtime(navigator, include=None, listing_pages=None) -> CrawlerRuntime:
     runtime.base_prefix = SITE
     runtime._link_allowed_cache = {}
     runtime.max_links = 10
-    runtime.enable_human_behaviors = False
+    runtime.human = False
     runtime.spider = types.SimpleNamespace(same_origin=same_site)
     runtime.scheduler = types.SimpleNamespace(added=[])
 
@@ -764,29 +764,31 @@ class FlakyPage:
 
 
 class TestPageLoads:
-    def _runtime(self, max_retries):
+    def _runtime(self, attempts):
         runtime = _runtime(FakeNavigator(None))
-        runtime.wait_until, runtime.timeout, runtime.settle_delay = "load", 30000, 0
-        runtime.max_retries, runtime.retry_delay = max_retries, 0
+        runtime.wait_until, runtime.timeout, runtime.settle = "load", 30000, 0
+        runtime.attempts = attempts
         runtime.pool = None
         return runtime
 
     async def test_a_page_that_times_out_is_tried_again_with_twice_the_time(self):
         page = FlakyPage(failures=1)
 
-        assert await self._runtime(max_retries=2)._load(LIST, page) is page
+        assert await self._runtime(attempts=2)._load(LIST, page) is page
         assert page.timeouts == [30000, 60000]
 
-    async def test_a_page_is_given_up_after_max_retries_loads(self):
+    async def test_a_page_is_given_up_after_attempts_loads(self):
         page = FlakyPage(failures=5)
 
-        assert await self._runtime(max_retries=2)._load(LIST, page) is None
+        assert isinstance(
+            await self._runtime(attempts=2)._load(LIST, page), TimeoutError
+        )
         assert page.timeouts == [30000, 60000]
 
     async def test_with_several_proxies_a_retry_goes_through_the_next_one(self):
         dead, live = FlakyPage(failures=5), FlakyPage(failures=0)
         browser = ProxyBrowser([live])
-        runtime = self._runtime(max_retries=2)
+        runtime = self._runtime(attempts=2)
         runtime.pool = types.SimpleNamespace(browser=browser)
 
         loaded = await runtime._load(LIST, dead)
@@ -796,10 +798,10 @@ class TestPageLoads:
 
     async def test_a_retry_page_that_also_fails_is_closed(self):
         first, second = FlakyPage(failures=5), FlakyPage(failures=5)
-        runtime = self._runtime(max_retries=2)
+        runtime = self._runtime(attempts=2)
         runtime.pool = types.SimpleNamespace(browser=ProxyBrowser([second]))
 
-        assert await runtime._load(LIST, first) is None
+        assert isinstance(await runtime._load(LIST, first), TimeoutError)
         assert second.closed and not first.closed
 
 
@@ -819,15 +821,19 @@ class ProxyBrowser:
 
 
 class TestHumanBehaviourWithAPageRange:
-    def _runtime(self, visit):
-        runtime = _runtime(FakeNavigator(visit), listing_pages=(1, 1))
-        runtime.enable_human_behaviors = True
-        runtime.scrolled = []
+    @pytest.fixture(autouse=True)
+    def _scrolled(self, monkeypatch):
+        self.scrolled = []
 
         async def scroll(page):
-            runtime.scrolled.append(page)
+            self.scrolled.append(page)
 
-        runtime._simulate_human_behavior_before_parse = scroll
+        monkeypatch.setattr("onecrawler.crawler.crawl.act_human_before_parse", scroll)
+
+    def _runtime(self, visit):
+        runtime = _runtime(FakeNavigator(visit), listing_pages=(1, 1))
+        runtime.human = True
+        runtime.scrolled = self.scrolled
         return runtime
 
     async def test_a_listing_is_not_scrolled_so_page_one_stays_one_page(self):

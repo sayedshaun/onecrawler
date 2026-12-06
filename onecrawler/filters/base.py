@@ -4,8 +4,8 @@ from typing import Callable, List, Optional, Sequence
 logger = logging.getLogger(__name__)
 
 
-CONTENT_TEXT_FIELDS = ("text", "content", "title")
-CONTENT_DATE_FIELDS = ("date", "filedate")
+CONTENT_TEXT_FIELDS = ("text", "title")
+CONTENT_DATE_FIELDS = ("date",)
 CONTENT_URL_FIELD = "url"
 
 

@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 from onecrawler import __version__
 from onecrawler.cli import commands as cli
 from onecrawler.cli.output import Sink
+from onecrawler.crawler.scope import DEFAULT_MAX_PAGES
 
 runner = CliRunner()
 
@@ -17,12 +18,16 @@ PAGES = [
 ]
 
 
+FAILED = {"url": "https://example.com/x", "error": "The server answered 404"}
+
+
 class FakeEngine:
     """Stands in for Crawler, LinkExtractor and Scraper: yields fixed results."""
 
     results: list = []
     error: Exception = None
     seen_settings = None
+    seen_scope: dict = {}
 
     def __init__(self, settings):
         FakeEngine.seen_settings = settings
@@ -35,17 +40,20 @@ class FakeEngine:
     async def __aexit__(self, *exc):
         return False
 
-    async def stream(self, url):
+    async def stream(self, url, **scope):
+        FakeEngine.seen_scope = scope
         for item in FakeEngine.results:
             yield item
 
-    async def run(self, url):
+    async def run(self, url, **scope):
+        FakeEngine.seen_scope = scope
         return list(FakeEngine.results)
 
 
 @pytest.fixture(autouse=True)
 def fake_engines():
     FakeEngine.results, FakeEngine.error = list(PAGES), None
+    FakeEngine.seen_settings, FakeEngine.seen_scope = None, {}
     with (
         patch.object(cli, "Crawler", FakeEngine),
         patch.object(cli, "LinkExtractor", FakeEngine),
@@ -87,37 +95,52 @@ class TestCrawl:
         invoke(
             "crawl",
             "https://example.com",
-            "-n",
-            "7",
             "-c",
             "2",
-            "-s",
-            "shallow",
-            "-i",
-            "/blog/*",
-            "-e",
-            "/tag/*",
-            "-x",
-            "markdownify",
+            "--content",
+            "page",
+            "--exclude-selector",
+            "nav",
             "--timeout",
             "5",
             "--show-browser",
         )
 
         settings = FakeEngine.seen_settings
-        assert settings.link_extraction_limit == 7
         assert settings.concurrency == 2
-        assert settings.link_extraction_strategy == "shallow"
-        assert settings.include_link_patterns == ["/blog/*"]
-        assert settings.exclude_link_patterns == ["/tag/*"]
-        assert settings.scraping_strategy == "markdownify"
-        assert settings.browser_settings.timeout == 5000
-        assert settings.browser_settings.headless is False
-        assert settings.show_progress is False
+        assert settings.content == "page"
+        assert settings.exclude_selectors == ["nav"]
+        assert settings.timeout == 5
+        assert settings.browser.headless is False
+        assert settings.progress is False
 
-    @pytest.mark.parametrize("output_format", ["xml", "xmltei"])
-    def test_format_offers_only_json_and_markdown(self, output_format):
-        result = invoke("crawl", "https://example.com", "-f", output_format)
+    def test_passes_the_scope_to_the_run(self):
+        invoke(
+            "crawl",
+            "https://example.com",
+            "-n",
+            "7",
+            "--follow",
+            "page",
+            "-i",
+            "/blog/*",
+            "-e",
+            "/tag/*",
+        )
+
+        assert FakeEngine.seen_scope == {
+            "max_pages": 7,
+            "follow": "page",
+            "include_urls": ["/blog/*"],
+            "exclude_urls": ["/tag/*"],
+            "navigator": None,
+        }
+
+    @pytest.mark.parametrize(
+        "flag", [["-f", "json"], ["-x", "markdownify"], ["-s", "shallow"]]
+    )
+    def test_old_flags_are_gone(self, flag):
+        result = invoke("crawl", "https://example.com", *flag)
 
         assert result.exit_code == 2
 
@@ -133,46 +156,81 @@ class TestCrawl:
 
         assert FakeEngine.seen_settings.strip_links is True
 
-    def test_ai_model_plans_the_crawl(self, monkeypatch):
+    def test_llm_plans_the_crawl(self, monkeypatch):
         monkeypatch.delenv("ONECRAWLER_API_KEY", raising=False)
         invoke(
             "crawl",
             "https://example.com",
-            "--ai-model",
+            "--llm",
             "gemma",
-            "--ai-base-url",
+            "--llm-base-url",
             "http://localhost:8080/v1",
             "--load-more",
             "5",
         )
 
-        settings = FakeEngine.seen_settings
-        assert settings.navigator.model_name == "gemma"
-        assert settings.navigator.base_url == "http://localhost:8080/v1"
-        assert settings.navigator.provider_kwargs == {"temperature": 0}
-        assert settings.max_load_more == 5
+        assert FakeEngine.seen_settings.llm is None
+        llm = FakeEngine.seen_scope["navigator"].llm
+        assert llm.name == "gemma"
+        assert llm.base_url == "http://localhost:8080/v1"
+        assert llm.options == {"temperature": 0}
+        assert FakeEngine.seen_scope["navigator"].max_load_more == 5
+
+    def test_llm_api_key_comes_from_the_environment(self, monkeypatch):
+        monkeypatch.setenv("ONECRAWLER_API_KEY", "sk-test")
+
+        invoke("crawl", "https://example.com", "--llm", "m")
+
+        assert FakeEngine.seen_scope["navigator"].llm.api_key == "sk-test"
 
     def test_pages_takes_a_range(self):
-        invoke("crawl", "https://example.com", "--ai-model", "m", "--pages", "10-15")
+        invoke("crawl", "https://example.com", "--llm", "m", "--pages", "10-15")
 
-        assert FakeEngine.seen_settings.listing_pages == (10, 15)
-        assert FakeEngine.seen_settings.link_extraction_limit > 1_000_000
+        assert FakeEngine.seen_scope["navigator"].pages == (10, 15)
+        assert FakeEngine.seen_scope["max_pages"] is DEFAULT_MAX_PAGES
 
-    def test_crawl_collects_50_pages_by_default(self):
+    def test_crawl_leaves_the_page_cap_to_the_library(self):
+        """The library keeps 50 pages, or every page of a --pages range."""
         invoke("crawl", "https://example.com")
 
-        assert FakeEngine.seen_settings.link_extraction_limit == 50
+        assert FakeEngine.seen_scope["max_pages"] is DEFAULT_MAX_PAGES
 
     @pytest.mark.parametrize("pages", ["15-10", "0-3", "ten"])
     def test_pages_rejects_a_bad_range(self, pages):
-        result = invoke("crawl", "https://example.com", "--pages", pages)
+        result = invoke("crawl", "https://example.com", "--llm", "m", "--pages", pages)
 
         assert result.exit_code == 2
 
-    def test_without_ai_model_every_link_is_followed(self):
+    def test_pages_needs_llm(self):
+        result = invoke("crawl", "https://example.com", "--pages", "2-5")
+
+        assert result.exit_code == 2
+        assert "--pages needs --llm" in result.stderr
+
+    def test_without_llm_every_link_is_followed(self):
         invoke("crawl", "https://example.com")
 
-        assert FakeEngine.seen_settings.navigator is None
+        assert FakeEngine.seen_settings.llm is None
+        assert FakeEngine.seen_scope["navigator"] is None
+
+    def test_failed_pages_are_written_and_counted_apart(self):
+        FakeEngine.results = [*PAGES, FAILED]
+
+        result = invoke("crawl", "https://example.com")
+
+        assert result.exit_code == 0
+        lines = [json.loads(line) for line in result.stdout.splitlines()]
+        assert lines == [*PAGES, FAILED]
+        assert "2 pages from example.com" in result.stderr
+        assert "1 page could not be read" in result.stderr
+
+    def test_only_failed_pages_is_a_failure(self):
+        FakeEngine.results = [FAILED]
+
+        result = invoke("crawl", "https://example.com")
+
+        assert result.exit_code == 1
+        assert "No pages found" in result.stderr
 
     def test_no_pages_is_a_failure(self):
         """An unreachable seed only logs a warning; a script must not read the empty
@@ -197,7 +255,8 @@ class TestCrawl:
             ["ftp://example.com"],
             ["https://example.com", "-n", "0"],
             ["https://example.com", "-c", "0"],
-            ["https://example.com", "-s", "wide"],
+            ["https://example.com", "--follow", "wide"],
+            ["https://example.com", "--content", "xml"],
         ],
     )
     def test_rejects_bad_input_as_a_usage_error(self, args):
@@ -232,38 +291,63 @@ class TestLinks:
         assert result.exit_code == 0
         assert result.stdout.splitlines() == FakeEngine.results
 
-    def test_shallow_uses_run(self):
+    def test_follow_page_uses_run(self):
         FakeEngine.results = ["https://example.com/a"]
 
-        result = invoke("links", "https://example.com", "-s", "shallow")
+        result = invoke("links", "https://example.com", "--follow", "page")
 
         assert result.stdout.splitlines() == ["https://example.com/a"]
+        assert FakeEngine.seen_scope["follow"] == "page"
+
+    def test_passes_the_scope_to_the_run(self):
+        FakeEngine.results = ["https://example.com/a"]
+
+        invoke("links", "https://example.com", "-n", "3", "-i", "/blog/*")
+
+        assert FakeEngine.seen_scope == {
+            "max_pages": 3,
+            "include_urls": ["/blog/*"],
+            "exclude_urls": None,
+        }
 
 
 class TestSitemap:
     def test_prints_the_urls_found(self):
+        seen = {}
+
         class FakeSiteMap:
             def __init__(self, settings):
-                assert settings.sitemap.max_pages == 3
+                pass
 
-            async def run(self, url):
+            async def run(self, url, **options):
+                seen.update(options)
                 return ["https://example.com/a"]
 
         with patch.object(cli, "SiteMap", FakeSiteMap):
-            result = invoke("sitemap", "https://example.com", "-n", "3")
+            result = invoke(
+                "sitemap", "https://example.com", "-n", "3", "-i", "/blog/*"
+            )
 
         assert result.exit_code == 0
         assert result.stdout.splitlines() == ["https://example.com/a"]
+        assert seen == {"max_urls": 3, "include_urls": ["/blog/*"]}
 
 
 class TestScrape:
     def test_warns_when_some_pages_fail(self):
-        FakeEngine.results = [PAGES[0]]
+        FakeEngine.results = [PAGES[0], FAILED]
 
         result = invoke("scrape", "https://example.com/", "https://example.com/x")
 
         assert result.exit_code == 0
-        assert "1 of 2 pages could not be extracted" in result.stderr
+        assert "1 page from example.com" in result.stderr
+        assert "1 page could not be read" in result.stderr
+
+    def test_passes_options_to_the_settings(self):
+        invoke("scrape", "https://example.com/", "--content", "page", "--html")
+
+        assert FakeEngine.seen_settings.content == "page"
+        assert FakeEngine.seen_settings.keep_html is True
 
     def test_rejects_a_url_without_a_scheme(self):
         result = invoke("scrape", "https://example.com/", "example.com/x")

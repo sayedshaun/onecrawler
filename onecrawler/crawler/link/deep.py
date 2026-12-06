@@ -2,13 +2,13 @@ import asyncio
 import logging
 from typing import AsyncGenerator, List, Optional, Set
 
-from ...settings.browser import BrowserSettings
-from ...settings.simulation import HumanBehaviorSettings
+from ...browser import DEFAULT_TIMEOUT_MS
+from ...settings.browser import Browser
 from ...utils.progress import make_progress_bar
 from ..pool import BrowserPool, BrowserPoolExhausted
 from ..scheduler import BFScheduler
 from ..spider import LinkSpider, redirected_origin
-from .helper import human_delay, human_mouse_move, human_scroll, wildcard_link_match
+from .helper import act_human_after_parse, act_human_before_parse, wildcard_link_match
 
 logger = logging.getLogger(__name__)
 
@@ -24,8 +24,7 @@ class BFSRuntime:
         max_links (int): Maximum number of links to discover.
         include_pattern (Optional[list]): List of patterns for link inclusion.
         exclude_pattern (Optional[list]): List of patterns for link exclusion.
-        enable_human_behaviors (bool): Whether to simulate human browsing.
-        human_behavior_settings (HumanBehaviorSettings): Configuration for simulation.
+        human (bool): Whether to scroll and move the mouse like a person.
         concurrency (int): Number of concurrent worker tasks.
         streaming (bool): Whether to stream results via a queue.
     """
@@ -37,17 +36,15 @@ class BFSRuntime:
         spider: LinkSpider,
         base_prefix: str,
         max_links: int,
-        human_behavior_settings: HumanBehaviorSettings,
         include_pattern: Optional[List[str]] = None,
         exclude_pattern: Optional[List[str]] = None,
-        enable_human_behaviors: bool = False,
+        human: bool = False,
         concurrency: int = 5,
         streaming: bool = False,
         wait_until: Optional[str] = None,
         timeout: Optional[int] = None,
         show_progress: bool = True,
     ):
-        browser_settings = BrowserSettings()
         self.scheduler = scheduler
         self.pool = pool
         self.spider = spider
@@ -56,11 +53,10 @@ class BFSRuntime:
         self.max_links = max_links
         self.include_pattern = include_pattern
         self.exclude_pattern = exclude_pattern
-        self.enable_human_behaviors = enable_human_behaviors
-        self.human_behavior_settings = human_behavior_settings
+        self.human = human
         self.concurrency = concurrency
-        self.wait_until = wait_until or browser_settings.wait_until
-        self.timeout = timeout or browser_settings.timeout
+        self.wait_until = wait_until or Browser().wait_until
+        self.timeout = timeout or DEFAULT_TIMEOUT_MS
         self.show_progress = show_progress
 
         self.stop_event: asyncio.Event = asyncio.Event()
@@ -152,29 +148,13 @@ class BFSRuntime:
                 if not self._origin_settled:
                     self._settle_origin(page.url)
 
-                if self.enable_human_behaviors:
-                    await human_delay(
-                        self.human_behavior_settings.min_delay,
-                        self.human_behavior_settings.max_delay,
-                    )
-                    await human_scroll(
-                        page, max_scrolls=self.human_behavior_settings.max_scrolls
-                    )
+                if self.human:
+                    await act_human_before_parse(page)
 
                 links = await self.spider.parse(page)
 
-                if self.enable_human_behaviors:
-                    await human_mouse_move(
-                        page,
-                        min_mouse_moves=self.human_behavior_settings.min_mouse_moves,
-                        max_mouse_moves=self.human_behavior_settings.max_mouse_moves,
-                        mouse_width=self.human_behavior_settings.mouse_width,
-                        mouse_height=self.human_behavior_settings.mouse_height,
-                        min_mouse_steps=self.human_behavior_settings.min_mouse_steps,
-                        max_mouse_steps=self.human_behavior_settings.max_mouse_steps,
-                        min_mouse_sleep=self.human_behavior_settings.min_mouse_sleep,
-                        max_mouse_sleep=self.human_behavior_settings.max_mouse_sleep,
-                    )
+                if self.human:
+                    await act_human_after_parse(page)
 
                 for link in links:
                     if self.stop_event.is_set():

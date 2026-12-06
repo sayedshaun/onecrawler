@@ -15,8 +15,12 @@ page is the authoritative *what*.
 
 ```python
 from onecrawler import (
+    LLM,
+    Browser,
     Crawler,
+    Extractor,
     LinkExtractor,
+    Navigator,
     Scraper,
     Settings,
     SiteMap,
@@ -31,6 +35,8 @@ from onecrawler import (
 
 ::: onecrawler.Scraper
 
+::: onecrawler.Extractor
+
 ## Sitemap discovery
 
 ::: onecrawler.SiteMap
@@ -39,13 +45,15 @@ from onecrawler import (
 
 ::: onecrawler.Settings
 
-::: onecrawler.BrowserSettings
+::: onecrawler.Browser
 
-::: onecrawler.LLMSettings
+::: onecrawler.LLM
 
-::: onecrawler.HumanBehaviorSettings
+::: onecrawler.Navigator
 
-::: onecrawler.ProxySettings
+## Errors
+
+::: onecrawler.LLMConfigurationError
 
 ## Filters
 
@@ -74,12 +82,12 @@ Combine filters with boolean logic.
 
 ## Output writers
 
-Helpers for persisting results, exported from `onecrawler.utils.writter`.
+Helpers for persisting results, exported from `onecrawler.utils.writer`.
 
-::: onecrawler.utils.writter.dump_json
+::: onecrawler.utils.writer.dump_json
 
-::: onecrawler.utils.writter.dump_jsonl
+::: onecrawler.utils.writer.dump_jsonl
 
-::: onecrawler.utils.writter.dump_txt
+::: onecrawler.utils.writer.dump_txt
 
-::: onecrawler.utils.writter.dump_csv
+::: onecrawler.utils.writer.dump_csv

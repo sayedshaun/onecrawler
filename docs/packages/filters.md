@@ -10,7 +10,12 @@ refining crawl results. Filters are passed to `Crawler.run()` or
 
 !!! tip "Filters are post-extraction"
     Filters run after content has been extracted from a page. They do not affect
-    URL discovery or link extraction — use `include_link_patterns` for that.
+    URL discovery or link extraction — use `include_urls` for that.
+
+!!! note "Failed pages and schemas"
+    A page that failed (its `error` is set) is kept whatever a filter says, so you
+    see why it failed. With a `schema`, a result's `text` is `None`, so filters that
+    read `text`, such as `by_keywords`, find nothing in it.
 
 ## Quick Example
 
@@ -21,10 +26,7 @@ from onecrawler.filters import AND, by_date, by_keywords
 
 
 async def main():
-    settings = Settings(
-        link_extraction_limit=50,
-        concurrency=5,
-    )
+    settings = Settings(concurrency=5)
 
     content_filter = AND(
         by_date(start="2025-01-01", end="2025-12-31"),
@@ -34,6 +36,7 @@ async def main():
     async with Crawler(settings) as engine:
         results = await engine.run(
             "https://example.com/blog",
+            max_pages=50,
             filters=content_filter,
         )
 
@@ -71,7 +74,7 @@ f = by_date(end="2025-06-30")
 | `end` | `str` | No | End date in `YYYY-MM-DD` format (inclusive) |
 
 !!! note "Date field requirements"
-    `by_date` reads the `date` or `filedate` field from the content dictionary.
+    `by_date` reads the result's `date` field.
     Pages without a parseable date are excluded when this filter is active.
 
 ### by_keywords
@@ -157,7 +160,7 @@ f = by_cosine_similarity("climate change policy", threshold=0.3)
 | `query` | `str` | Yes | — | Query text to compare against |
 | `threshold` | `float` | No | `0.25` | Minimum cosine similarity score to keep |
 
-The filter checks the `text`, `content`, or `title` field (in that order). It
+The filter checks the `text` field, then `title` when `text` is empty. It
 uses word-level tokenization and term-frequency cosine similarity — no external
 dependencies or embeddings required.
 
@@ -208,14 +211,14 @@ Invert a single filter:
 f = NOT(by_files(["pdf"]))
 ```
 
-!!! warning "NOT on a field-dependent filter includes items missing that field"
+!!! warning "NOT on a field-dependent filter includes items with that field empty"
     Built-in filters like `by_keywords` and `by_date` are fail-closed: they
-    return `False` both when an item doesn't match *and* when the item is
-    missing the field they check (e.g. no `text` or `date` key). `NOT` can't
+    return `False` both when an item doesn't match *and* when the field they
+    check is empty (e.g. a `text` or `date` of `None`). `NOT` can't
     distinguish those two cases, so `NOT(by_keywords(["python"]))` will
-    *include* items that have no `text` field at all, not just items whose
+    *include* items whose `text` is `None`, not just items whose
     text didn't contain `"python"`. If that distinction matters, add an
-    explicit field-presence check alongside `NOT`.
+    explicit check for the field alongside `NOT`.
 
 ### Nested Composition
 
@@ -302,8 +305,8 @@ def by_semantic_similarity(query: str, threshold: float = 0.3) -> Callable[[dict
     query_emb = model.encode(query, convert_to_tensor=True)
 
     def _filter(item: dict) -> bool:
-        # Check title, content or text fields
-        doc_text = item.get("content") or item.get("title") or item.get("text") or ""
+        # Check the text, then the title
+        doc_text = item.get("text") or item.get("title") or ""
         if not doc_text:
             return False
 
@@ -330,7 +333,7 @@ async with Crawler(settings) as engine:
 
 ## Best Practices
 
-1. **Combine URL and content filters**: Use `include_link_patterns` for URL-level
+1. **Combine URL and content filters**: Use `include_urls` for URL-level
    scoping and `onecrawler.filters` for content-level refinement.
 2. **Start broad, then narrow**: Begin with loose filters and tighten as you
    understand the content structure.
@@ -341,5 +344,4 @@ async with Crawler(settings) as engine:
 
 !!! warning "Filters do not reduce extraction cost"
     Every page is still extracted before filters run. To reduce the number of
-    pages extracted, use `include_link_patterns` or `link_extraction_limit` to
-    limit discovery scope.
+    pages extracted, give the crawl `include_urls` or `max_pages`.

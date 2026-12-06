@@ -221,8 +221,10 @@ def page_line(item: Any, seed: str) -> str:
         return f"[green]✓[/] {escape(str(item))}"
 
     url = short_url(str(item.get("url", "")), seed)
+    if item.get("error") is not None:
+        return f"[red]✗[/] [cyan]{escape(url)}[/]  [dim]{escape(str(item['error']))}[/]"
     title = item.get("title") or ""
-    body = item.get("text") or item.get("result") or ""
+    body = item.get("text") or item.get("data") or ""
     size = len(body) if isinstance(body, str) else len(str(body))
 
     parts = [f"[green]✓[/] [cyan]{escape(url)}[/]"]

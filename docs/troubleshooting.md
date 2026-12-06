@@ -23,9 +23,9 @@ https://example.com/sitemap.xml
 
 Then try:
 
-- remove or loosen `include_link_patterns`
-- increase `request_timeout`
-- keep `sitemap.html_fallback=True`
+- remove or loosen `include_urls`
+- increase `Settings(timeout=...)`
+- keep `SiteMap(settings, html_fallback=True)`
 - lower `concurrency` if the site is rejecting bursts
 - start from the canonical origin, such as `https://www.example.com`
 
@@ -43,22 +43,19 @@ Common causes:
 
 - the links are outside the starting URL's host
 - the links appear only after scrolling or JavaScript interaction
-- `include_link_patterns` is too restrictive
+- `include_urls` is too restrictive
 - the page uses buttons or client-side routes instead of anchor tags
 - the section requires authentication
 
-Try shallow extraction first on the exact page where you can see the links. If that
-works, switch to deep extraction with the same filters.
+Try `follow="page"` first on the exact page where you can see the links. If that
+works, follow the whole site with the same filters.
 
-For lazy-loaded pages, enable human behavior simulation:
+For lazy-loaded pages, let the browser scroll like a person:
 
 ```python
-from onecrawler import Settings, HumanBehaviorSettings
+from onecrawler import Browser, Settings
 
-
-settings = Settings(
-    human_behavior_settings=HumanBehaviorSettings(max_scrolls=30),
-)
+settings = Settings(browser=Browser(human=True))
 ```
 
 !!! warning "Some links are not real anchors"
@@ -89,48 +86,48 @@ Playwright's dependency installer.
     check in the same environment. That isolates dependency problems from crawler
     configuration problems.
 
-## Scraping Returns `None`
+## A Result Has `error` Set
 
-`None` means the page could not be fetched, did not contain extractable content, or
-the extraction strategy failed.
+Every page gives a result; one that failed says why under `error`:
+
+| `error` begins with | Means |
+| --- | --- |
+| `Could not load the page: The server answered 404` | The server answered with an error status; a 4xx is not tried again |
+| `Could not load the page: ...` | The load timed out or failed after every retry |
+| `Could not read the page: ...` | The page loaded but reading it failed |
+| `The page has no text` | The page loaded but had nothing to read |
+| `The LLM gave no answer that fits the schema` | Every reply failed the schema; the log says why |
 
 Try:
 
 - open the URL in a browser and confirm it returns content
-- increase `request_timeout`
+- increase `Settings(timeout=...)` or `retries`
 - lower `concurrency`
-- use browser-backed scraping for JavaScript-rendered pages
+- raise `Browser(settle=...)` for pages that fill in with JavaScript
+- try `Settings(content="page")` for pages with no article text
 - inspect whether the target blocks automated requests
-- retry with `scraping_output_format="json"` for easier debugging
 
-For batch jobs, persist failed URLs separately so you can retry them without running
-discovery again.
+To retry only the failures, collect them: `[p["url"] for p in pages if p["error"]]`.
 
 !!! note "Check page type"
     Search pages, login pages, image galleries, and policy pages often return little
-    or no article-like content. Filter them out with `include_link_patterns`.
+    or no article-like content. Filter them out with `include_urls`.
 
-## GenAI Configuration Errors
+## LLM Configuration Errors
 
-If `scraping_strategy="genai"`, you must provide `genai` settings and keep
-`scraping_output_format="json"`.
+A `schema` needs an `llm`:
 
 ```python
-settings = Settings(
-    scraping_strategy="genai",
-    scraping_output_format="json",
-    genai=LLMSettings(
-        provider="openai",
-        model_name="gpt-4o-mini",
-        api_key="YOUR_API_KEY",
-        output_schema=MySchema,
-    ),
-)
+from onecrawler import LLM, Settings
+
+settings = Settings(llm=LLM("gpt-4o-mini"), schema=MySchema)
 ```
 
-Use low concurrency for GenAI workflows to avoid provider rate limits.
+A key, model or URL the provider refuses raises `LLMConfigurationError` and stops the
+run. Check `LLM(api_key=...)` or `ONECRAWLER_API_KEY`, the model name, and
+`base_url`. Use low concurrency to avoid provider rate limits.
 
-!!! warning "GenAI failures may be provider-side"
+!!! warning "LLM failures may be provider-side"
     Rate limits, model availability, schema validation, and network failures can all
     look similar in batch logs. Capture failed URLs and error messages for retry.
 
@@ -142,10 +139,10 @@ human behavior.
 Improve throughput in this order:
 
 1. Prefer sitemap discovery over browser crawling.
-2. Narrow `include_link_patterns`.
-3. Disable human behavior simulation unless needed.
+2. Narrow `include_urls`.
+3. Keep `Browser(human=False)` unless needed, and try `Browser(settle=0)` on static sites.
 4. Increase `concurrency` gradually.
-5. Reduce `link_extraction_limit` to the batch size you actually need.
+5. Reduce `max_pages` to the batch size you actually need.
 6. Save discovered URLs and scrape them in separate batches.
 
 If failures rise as speed increases, back off. A slightly slower crawl with stable
@@ -162,7 +159,6 @@ Symptoms include `403`, `429`, timeouts, or many empty pages.
 Recommended response:
 
 - lower `concurrency`
-- increase `retry_delay`
 - use a clear user agent
 - respect robots.txt and site terms
 - crawl narrower sections
