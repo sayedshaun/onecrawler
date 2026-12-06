@@ -419,7 +419,7 @@ async with Crawler(Settings()) as crawler:
 Or say what to keep in words; the model reads it once, before the crawl, and the log says what it understood:
 
 ```python
-navigator = Navigator(llm=LLM("gpt-4o-mini"), goal="news from 2020, pages 5 to 20")
+navigator = Navigator(llm=LLM("gpt-4o-mini"), goal="COVID-19 news from 2020")
 ```
 
 ---

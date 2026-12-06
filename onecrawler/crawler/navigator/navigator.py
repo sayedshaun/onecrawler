@@ -17,7 +17,7 @@ import logging
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional, Type
+from typing import Callable, List, Optional, Set, Type
 from urllib.parse import urlparse
 
 from pydantic import BaseModel
@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from ..scraper.genai.calls import ask
 from ..scraper.genai.model import ModelManager
 from .dom import skeleton
-from .load_more import load_more
+from .load_more import counted, load_more
 from .plan import (
     MIN_ITEMS,
     ItemReview,
@@ -37,6 +37,7 @@ from .plan import (
     without,
 )
 from .prompt import FIX_PROMPT, PAGE_PROMPT, REVIEW_PROMPT, SYSTEM_PROMPT
+from .topic import TopicChooser
 
 logger = logging.getLogger(__name__)
 
@@ -76,10 +77,14 @@ class Visit:
 class Navigator:
     """Asks the model how to crawl each kind of listing page, and follows its plan."""
 
-    def __init__(self, llm: ModelManager, max_load_more: int = 20):
+    def __init__(
+        self, llm: ModelManager, max_load_more: int = 20, topic: Optional[str] = None
+    ):
         self.llm = llm
         self.max_load_more = max_load_more
+        self.topic = topic
         self.calls = 0
+        self._chooser = TopicChooser(topic, self._ask) if topic else None
         self._plans: dict[tuple, Optional[NavigationPlan]] = {}
         self._failed: Counter = Counter()
         # Links the model said its item XPath matches but are not items, by site and
@@ -129,7 +134,14 @@ class Navigator:
 
         items, batches = found.items, [found.items]
         clicks = self.max_load_more if max_clicks is None else max_clicks
-        if plan.load_more and len(items) < wanted and clicks > 0:
+
+        count = None
+        if self._chooser:
+
+            async def count(shown):
+                return len(await self._about_topic(page, plan, url, same_site, shown))
+
+        if plan.load_more and clicks > 0 and await counted(items, count) < wanted:
             clicked = await load_more(
                 page,
                 url,
@@ -137,10 +149,15 @@ class Navigator:
                 lambda html: self._read(plan, html, url, same_site).items,
                 clicks,
                 wanted,
-                stop=stop,
+                count,
+                stop,
             )
             items, batches = clicked.items, clicked.batches
             logger.debug("Loaded more on %s %d times", url, clicked.clicks)
+        if self._chooser:
+            keep = await self._about_topic(page, plan, url, same_site, items)
+            items = [u for u in items if u in keep]
+            batches = [[u for u in batch if u in keep] for batch in batches]
         return Visit(
             "listing", items, found.next_page + found.listings, found.next_page, batches
         )
@@ -285,14 +302,31 @@ class Navigator:
             found.items = [u for u in found.items if u not in wrong]
         return found
 
+    async def _about_topic(
+        self, page, plan: NavigationPlan, url: str, same_site: SameSite, items
+    ) -> Set[str]:
+        """The ``items`` about the topic, judged by the headlines the page shows."""
+        headlines = {
+            link: text
+            for link, text, _ in item_links_with_text(
+                plan, await page.content(), url, same_site
+            )
+        }
+        return await self._chooser.about(
+            [(link, headlines.get(link, "")) for link in items], url
+        )
+
     async def _ask(
-        self, prompt: str, schema: Type[BaseModel] = NavigationPlan
+        self,
+        prompt: str,
+        schema: Type[BaseModel] = NavigationPlan,
+        system: str = SYSTEM_PROMPT,
     ) -> Optional[BaseModel]:
         # A busy or briefly unreachable server is asked once more.
         for _ in range(ASK_ATTEMPTS):
             self.calls += 1
             async with self._asking:
-                answer = await ask(self.llm, prompt, schema, SYSTEM_PROMPT)
+                answer = await ask(self.llm, prompt, schema, system)
             if answer is not None:
                 return answer
         return None
@@ -302,7 +336,10 @@ class Navigator:
 
     def summary(self) -> str:
         learned = sum(1 for p in self._plans.values() if p)
-        return f"{self.calls} model calls planned {learned} kinds of page"
+        line = f"{self.calls} model calls planned {learned} kinds of page"
+        if self._chooser:
+            line += f"; {self._chooser.summary()}"
+        return line
 
 
 async def _check_load_more(

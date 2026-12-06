@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import logging
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional
+from typing import Awaitable, Callable, List, Optional
 from urllib.parse import urldefrag
 
 from .dom import attempts
@@ -45,14 +45,17 @@ async def load_more(
     read_items: Callable[[str], List[str]],
     max_clicks: int,
     wanted: int,
+    count: Optional[Callable[[List[str]], Awaitable[int]]] = None,
     stop: Optional[asyncio.Event] = None,
 ) -> Clicks:
-    """Clicks ``xpath`` until ``wanted`` item links are on the page, a click adds none,
-    or ``max_clicks`` is reached.
+    """Clicks ``xpath`` until ``wanted`` items count, a click adds none, or
+    ``max_clicks`` is reached.
 
-    ``read_items(html)`` lists the item links in the page's HTML. Clicking ends as soon
-    as ``stop`` is set, such as when the crawl has all it wants. If a click leaves the
-    page, the page is loaded again at ``url`` so the caller finds it as it was.
+    ``read_items(html)`` lists the item links in the page's HTML. ``count(items)`` says
+    how many of them count toward ``wanted``, such as those about a topic; every item
+    counts without it. Clicking ends as soon as ``stop`` is set, such as when the crawl
+    has all it wants. If a click leaves the page, the page is loaded again at ``url`` so
+    the caller finds it as it was.
     """
     items = read_items(await page.content())
     result = Clicks(items=items, batches=[list(items)])
@@ -60,7 +63,7 @@ async def load_more(
     while (
         result.clicks < max_clicks
         and not (stop is not None and stop.is_set())
-        and len(result.items) < wanted
+        and await counted(result.items, count) < wanted
     ):
         clicked = clickable and await _click(page, xpath)
         clickable = clicked
@@ -99,6 +102,11 @@ async def _scroll_for_more(page, read_items, seen: set) -> List[str]:
 
 def _new(found: List[str], seen: set) -> List[str]:
     return [u for u in dict.fromkeys(found) if u not in seen]
+
+
+async def counted(items: List[str], count) -> int:
+    """How many of ``items`` count: by ``count``, or all of them."""
+    return len(items) if count is None else await count(items)
 
 
 async def _click(page, xpath: str) -> bool:

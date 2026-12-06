@@ -145,11 +145,12 @@ Or say what to keep in words, with `--goal`. The model reads it once, before the
 and the log says what it understood:
 
 ```bash
-onecrawler crawl https://example.com/news --llm gpt-4o-mini --goal 'news from 2020, pages 5 to 20'
+onecrawler crawl https://example.com/news --llm gpt-4o-mini --goal 'COVID-19 news from 2020'
 ```
 
-`--pages`, when given too, wins over the pages the goal names. Dates are checked on
-each story after it is read; see [Navigator](configuration.md#navigator).
+`--pages`, when given too, wins over the pages the goal names. A topic is matched by
+each story's headline on the list, so off-topic stories are never opened; dates are
+checked on each story after it is read. See [Navigator](configuration.md#navigator).
 
 A range far into a list, such as `--pages 200-300`, is practical when the page number
 is in the URL: the crawl starts at page 200. With a next link alone, pages 1 to 199

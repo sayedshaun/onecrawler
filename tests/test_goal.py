@@ -163,6 +163,14 @@ class TestCrawlerWithAGoal:
         assert kwargs["max_links"] == NO_LIMIT
 
     @pytest.mark.asyncio
+    async def test_the_topic_reaches_the_navigator(self):
+        with _asking(_reply(topic="COVID-19")):
+            kwargs = await self._run(Navigator(llm=_LLM, goal="COVID-19 news"))
+
+        assert kwargs["navigator"].topic == "COVID-19"
+        assert kwargs["content_filter"] is None
+
+    @pytest.mark.asyncio
     async def test_dates_keep_only_pages_published_within_them(self):
         with _asking(_reply(start="2020-01-01", end="2020-12-31")):
             kwargs = await self._run(Navigator(llm=_LLM, goal="news from 2020"))

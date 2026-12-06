@@ -533,6 +533,8 @@ class TestNavigator:
 
 
 class FakeNavigator:
+    topic = None
+
     def __init__(self, visit):
         self.result, self.seen = visit, []
 

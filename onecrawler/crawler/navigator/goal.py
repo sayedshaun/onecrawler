@@ -1,9 +1,9 @@
 """Reads a crawl's goal, said in words, into what to keep: a topic, dates and pages.
 
-The model reads the goal once, before any page loads; the log says what was
-understood, so a goal read wrongly shows before the crawl spends its time. What the
-goal names is then kept by the crawl's existing parts: its pages by the navigator's
-page range, its dates by the same check as ``filters.by_date``.
+The model reads the goal once, before any page loads; the log says what was understood,
+so a goal read wrongly shows before the crawl spends its time. What the goal names is
+then kept by the crawl's existing parts: its pages by the navigator's page range, its
+dates by the same check as ``filters.by_date``.
 """
 
 import logging

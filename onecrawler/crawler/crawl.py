@@ -441,6 +441,15 @@ class CrawlerRuntime:
                     *self.listing_pages,
                 )
                 return
+            topic = self.navigator.topic
+            if role is None and topic:
+                logger.error(
+                    "No crawl plan for %s, so items about %r cannot be chosen from "
+                    "its list; stopping",
+                    url,
+                    topic,
+                )
+                return
             if role is None:
                 logger.warning(
                     "No crawl plan for %s; following every link instead", url
@@ -760,16 +769,11 @@ class Crawler(BaseEngine):
                 'follow="page" and navigator cannot go together: the navigator '
                 "decides which links to follow"
             )
-        listing_pages = None
+        goal = Goal()
         if navigator is not None:
             goal = await read_goal(self._planner(navigator.llm), navigator)
-            listing_pages = goal.pages
             filters = _keep_dates(goal, filters)
-            if goal.topic:
-                # Choosing items by topic is the next step of this feature.
-                logger.warning(
-                    "Topic %r is read but not yet used to choose items", goal.topic
-                )
+        listing_pages = goal.pages
         # The goal may have named pages, which change the cap.
         if listing_pages and navigator.pages is None:
             navigator = replace(navigator, pages=listing_pages)
@@ -797,7 +801,7 @@ class Crawler(BaseEngine):
             streaming=streaming,
             content_filter=filters,
             keep_html=self.settings.keep_html,
-            navigator=self._navigator(navigator),
+            navigator=self._navigator(navigator, goal.topic),
             listing_pages=listing_pages,
             wait_until=self.settings.browser.wait_until,
             timeout=self.settings.timeout_ms,
@@ -808,11 +812,15 @@ class Crawler(BaseEngine):
         )
         return runtime, pool
 
-    def _navigator(self, navigator: Optional[NavigatorSettings]) -> Optional[Navigator]:
+    def _navigator(
+        self, navigator: Optional[NavigatorSettings], topic: Optional[str] = None
+    ) -> Optional[Navigator]:
         if navigator is None:
             return None
         return Navigator(
-            self._planner(navigator.llm), max_load_more=navigator.max_load_more
+            self._planner(navigator.llm),
+            max_load_more=navigator.max_load_more,
+            topic=topic,
         )
 
     def _planner(self, llm: LLM) -> ModelManager:
