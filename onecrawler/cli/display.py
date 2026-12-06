@@ -1,13 +1,15 @@
 """Everything the CLI shows a person: progress, per-result lines, the summary, logs.
 
-All of it goes to stderr, so stdout carries only results and stays safe to pipe.
+All of it goes to stderr, so stdout carries only results and stays safe to pipe. Each
+progress bar cell fills from the bottom up, so the bar edges forward smoothly.
 """
 
 import logging
 import time
 from collections import deque
 from contextlib import contextmanager
-from typing import Any, Iterator, Optional
+from typing import Any, Optional
+from collections.abc import Iterator
 from urllib.parse import urlparse
 
 from rich.console import Console, Group
@@ -26,7 +28,6 @@ from rich.text import Text
 
 console = Console(stderr=True, highlight=False)
 
-# Results kept on screen under the progress bar when -v is not given.
 RECENT_RESULTS = 5
 
 
@@ -38,7 +39,10 @@ def log_level(verbose: int, quiet: bool) -> str:
 
 
 def setup_logging(level: str) -> None:
-    """Routes the library's log records through Rich, above the progress bar."""
+    """Routes the library's log records through Rich, above the progress bar.
+
+    Propagation is off so Python's last-resort handler does not print each record twice.
+    """
     handler = RichHandler(
         console=console, show_time=False, show_path=False, markup=False
     )
@@ -47,19 +51,17 @@ def setup_logging(level: str) -> None:
     logger = logging.getLogger("onecrawler")
     logger.handlers[:] = [handler]
     logger.setLevel(level)
-    # The root logger has no handler of its own here; without this a record would
-    # also reach Python's last-resort handler and print twice.
     logger.propagate = False
 
 
 def _first_line_only(record: logging.LogRecord) -> bool:
-    # Playwright errors carry a multi-line call log; -v shows it in full.
+    """Trims a record to its first line, cutting Playwright's call log, which -v
+    shows."""
     record.msg = record.getMessage().split("\n", 1)[0]
     record.args = None
     return True
 
 
-# A cell fills from the bottom up, empty to full, so the bar edges forward smoothly.
 _CELLS = "⣀⣄⣤⣦⣶⣷⣿"
 
 
@@ -155,7 +157,6 @@ class Display:
             return
 
         if total is None:
-            # Nothing to count against (sitemap): a spinner says it is working.
             columns = [
                 SpinnerColumn(),
                 TextColumn("[bold]{task.description}"),

@@ -1,4 +1,4 @@
-from typing import Callable, Iterable
+from collections.abc import Callable, Iterable
 
 from .base import CONTENT_URL_FIELD, resolve_field
 

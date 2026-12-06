@@ -1,10 +1,17 @@
+"""Find a site's URLs from its sitemaps, or by crawling its HTML when it has none.
+
+Sitemaps are untrusted XML: parsing never resolves entities, loads a DTD, or reaches the
+network, to prevent XXE, and decompressed sitemaps are capped at 50 MB against gzip
+bombs.
+"""
+
 import asyncio
 import logging
 import re
-import warnings
 import zlib
 from datetime import date
-from typing import Callable, List, Optional, Tuple
+from typing import Optional
+from collections.abc import Callable
 from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
@@ -23,10 +30,10 @@ from .helper import (
     normalize_url,
 )
 
-# URLs a sitemap run returns when no max_urls is given.
+logger = logging.getLogger(__name__)
+
 DEFAULT_MAX_URLS = 500
 
-# Seconds between tries of a sitemap request that failed.
 RETRY_DELAY = 1
 
 SITEMAP_USER_AGENT = (
@@ -34,9 +41,6 @@ SITEMAP_USER_AGENT = (
     "+https://github.com/sayedshaun/onecrawler)"
 )
 
-# Sitemaps are untrusted, potentially attacker-controlled XML — disable entity
-# resolution/DTD loading to prevent XXE (local file disclosure via external
-# entities), and never allow network access from within a parse.
 _SAFE_XML_PARSER_KWARGS = dict(
     resolve_entities=False,
     no_network=True,
@@ -45,14 +49,8 @@ _SAFE_XML_PARSER_KWARGS = dict(
     huge_tree=False,
 )
 
-# Cap decompressed sitemap size to guard against gzip decompression bombs.
-_MAX_SITEMAP_DECOMPRESSED_SIZE = 50 * 1024 * 1024  # 50 MB
+_MAX_SITEMAP_DECOMPRESSED_SIZE = 50 * 1024 * 1024
 
-# When no post-parse filter can drop records unpredictably (robots.txt,
-# date range, include patterns), parse_all() can stop early once it has
-# collected this many times the requested limit, instead of always walking
-# the full sitemap tree. Covers the modest shrinkage from deduplication and
-# the is_xml_url/empty-record filters that always run.
 _SITEMAP_LIMIT_OVERFETCH_FACTOR = 3
 
 
@@ -107,7 +105,7 @@ class HTTPClient:
 
     async def __aenter__(self):
         self._session = AsyncSession(
-            impersonate="chrome136",  # impersonate latest Chrome TLS fingerprint
+            impersonate="chrome136",
             timeout=self.timeout,
         )
         return self
@@ -152,24 +150,24 @@ class HTTPClient:
                         try:
                             data = _safe_gzip_decompress(data)
                         except Exception:
-                            pass
+                            logger.debug(f"Not gzip, using as is: {url}")
                     return data
 
                 elif resp.status_code == 404:
                     return None
 
                 elif resp.status_code in (403, 429):
-                    warnings.warn(
+                    logger.warning(
                         f"HTTP {resp.status_code} for {url} (attempt {attempt}) — "
                         f"Cf-Mitigated: {resp.headers.get('Cf-Mitigated', 'none')}"
                     )
 
             except asyncio.TimeoutError:
                 self.proxy_pool.failed(proxy)
-                warnings.warn(f"Timeout for {url} (attempt {attempt})")
+                logger.warning(f"Timeout for {url} (attempt {attempt})")
             except Exception as e:
                 self.proxy_pool.failed(proxy)
-                warnings.warn(f"Unexpected error for {url}: {e} (attempt {attempt})")
+                logger.warning(f"Unexpected error for {url}: {e} (attempt {attempt})")
 
             if attempt < self.max_retries:
                 await asyncio.sleep(self.retry_delay * attempt)
@@ -209,14 +207,14 @@ class RobotsParser:
         self._parser_cache: dict[str, Optional[RobotFileParser]] = {}
         self._fetch_locks: dict[str, asyncio.Lock] = {}
 
-    async def fetch_sitemaps(self, base_url: str) -> List[str]:
+    async def fetch_sitemaps(self, base_url: str) -> list[str]:
         """Extracts Sitemap: directives from robots.txt.
 
         Args:
             base_url (str): The base site URL.
 
         Returns:
-            List[str]: A list of sitemap URLs found in robots.txt.
+            list[str]: A list of sitemap URLs found in robots.txt.
         """
         robots_url = urljoin(base_url, "/robots.txt")
         text = await self.client.get_text(robots_url)
@@ -235,6 +233,9 @@ class RobotsParser:
     async def is_allowed(self, url: str, base_url: str) -> bool:
         """Checks if a URL is allowed by robots.txt.
 
+        The fetch is locked per robots.txt because callers fan this out with
+        asyncio.gather, and each would otherwise miss the cache and fetch it again.
+
         Args:
             url (str): The URL to check.
             base_url (str): The base site URL.
@@ -245,10 +246,6 @@ class RobotsParser:
         robots_url = urljoin(base_url, "/robots.txt")
 
         if robots_url not in self._parser_cache:
-            # is_allowed() is typically fanned out across many records at
-            # once via asyncio.gather. Without this lock, every concurrent
-            # caller sees the cache miss before any of them populates it,
-            # and each fires its own redundant robots.txt fetch.
             lock = self._fetch_locks.setdefault(robots_url, asyncio.Lock())
             async with lock:
                 if robots_url not in self._parser_cache:
@@ -283,14 +280,17 @@ class SitemapParser:
 
     async def parse_all(
         self,
-        sitemap_urls: List[str],
+        sitemap_urls: list[str],
         target_count: Optional[int] = None,
         on_records: Optional[Callable[[int], None]] = None,
-    ) -> Tuple[List[URLRecord], List[str]]:
+    ) -> tuple[list[URLRecord], list[str]]:
         """Iteratively parses sitemaps, following nested index links.
 
+        The target is checked as each fetch completes, not per batch, because one index
+        can fan out to thousands of sibling sitemaps.
+
         Args:
-            sitemap_urls (List[str]): Initial sitemap URLs to parse.
+            sitemap_urls (list[str]): Initial sitemap URLs to parse.
             target_count (Optional[int]): If set, stop traversing once at least
                 this many records have been collected, instead of following
                 every nested sitemap index to exhaustion. Callers are
@@ -302,7 +302,7 @@ class SitemapParser:
                 e.g. to drive a progress bar.
 
         Returns:
-            Tuple[List[URLRecord], List[str]]: A tuple containing all discovered
+            tuple[list[URLRecord], list[str]]: A tuple containing all discovered
                 URL records and the list of sitemaps traversed.
         """
         all_records: list[URLRecord] = []
@@ -325,11 +325,6 @@ class SitemapParser:
             pending = {asyncio.ensure_future(self._parse_one(url)) for url in batch}
             target_reached = False
 
-            # A sitemap index can fan out to many siblings in a single batch
-            # (e.g. one file per day for years). Check the running total as
-            # each fetch completes rather than waiting for asyncio.gather to
-            # finish the whole batch, so a small target_count can cut a wide
-            # batch short too, not just a deep chain of nested indexes.
             while pending:
                 done, pending = await asyncio.wait(
                     pending, return_when=asyncio.FIRST_COMPLETED
@@ -344,10 +339,6 @@ class SitemapParser:
                     if records and on_records is not None:
                         on_records(len(records))
 
-                    # child_sitemaps only ever contains <loc> entries pulled
-                    # from <sitemap> elements inside a <sitemapindex> — they
-                    # are sitemaps by schema regardless of URL extension, so
-                    # re-queue all of them.
                     if self.follow_index:
                         for child_url in child_sitemaps:
                             if child_url not in self._visited_sitemaps:
@@ -367,28 +358,28 @@ class SitemapParser:
 
         return all_records, all_sitemaps
 
-    async def _parse_one(self, url: str) -> Tuple[List[URLRecord], List[str]]:
+    async def _parse_one(self, url: str) -> tuple[list[URLRecord], list[str]]:
         """Parses a single sitemap URL."""
         if url in self._visited_sitemaps:
             return [], []
         self._visited_sitemaps.add(url)
 
-        logging.info(f"[sitemap] Fetching: {url}")
+        logger.info(f"[sitemap] Fetching: {url}")
 
         async with self._semaphore:
             data = await self.client.get(url)
 
         if not data:
-            logging.warning(f"[sitemap] No data returned for: {url}")
+            logger.warning(f"[sitemap] No data returned for: {url}")
             return [], []
 
         records, children = self._parse_xml(data, source=url)
-        logging.info(
+        logger.info(
             f"[sitemap] {url} → {len(records)} URLs, {len(children)} child sitemaps"
         )
         return records, children
 
-    def _parse_xml(self, data: bytes, source: str) -> Tuple[List[URLRecord], List[str]]:
+    def _parse_xml(self, data: bytes, source: str) -> tuple[list[URLRecord], list[str]]:
         """Parses XML data into URL records and child sitemap links."""
         records: list[URLRecord] = []
         child_sitemaps: list[str] = []
@@ -399,7 +390,7 @@ class SitemapParser:
             )
             root = etree.fromstring(data, parser=parser)
         except etree.XMLSyntaxError as e:
-            logging.warning(f"XML parse error for {source}: {e}")
+            logger.warning(f"XML parse error for {source}: {e}")
             return self._regex_extract(data, source), child_sitemaps
 
         def local(el) -> str:
@@ -456,7 +447,7 @@ class SitemapParser:
         return None
 
     @staticmethod
-    def _regex_extract(data: bytes, source: str) -> List[URLRecord]:
+    def _regex_extract(data: bytes, source: str) -> list[URLRecord]:
         """Fallback URL extraction using regular expressions."""
         text = data.decode("utf-8", errors="replace")
         urls = re.findall(r'<loc>\s*(https?://[^\s<>"]+)\s*</loc>', text)
@@ -491,7 +482,7 @@ class HTMLCrawler:
 
     async def crawl(
         self, base_url: str, on_record: Optional[Callable[[], None]] = None
-    ) -> List[URLRecord]:
+    ) -> list[URLRecord]:
         """Crawls a site starting from base_url to find internal links.
 
         Args:
@@ -500,7 +491,7 @@ class HTMLCrawler:
                 successfully crawled, e.g. to drive a progress bar.
 
         Returns:
-            List[URLRecord]: A list of discovered internal URLs.
+            list[URLRecord]: A list of discovered internal URLs.
         """
         records: list[URLRecord] = []
         queue = asyncio.Queue()
@@ -532,7 +523,7 @@ class HTMLCrawler:
         return records
 
     @staticmethod
-    def _extract_links(html: str, page_url: str, base_url: str) -> List[str]:
+    def _extract_links(html: str, page_url: str, base_url: str) -> list[str]:
         """Extracts all same-origin href links from HTML."""
         links = []
         for match in re.finditer(r'href=["\']([^"\'#\s]+)', html, re.I):
@@ -597,7 +588,6 @@ class SiteMap:
         if not lastmod:
             return None
         s = lastmod.strip()
-        # Slice candidates from longest to shortest to avoid partial matches
         slice_fmts = [
             (19, "%Y-%m-%dT%H:%M:%S"),
             (10, "%Y-%m-%d"),
@@ -618,12 +608,15 @@ class SiteMap:
         url: str,
         *,
         max_urls: int = DEFAULT_MAX_URLS,
-        include_urls: Optional[List[str]] = None,
+        include_urls: Optional[list[str]] = None,
         start_date: Optional[date] = None,
         end_date: Optional[date] = None,
         strict_dates: bool = False,
-    ) -> List[str]:
+    ) -> list[str]:
         """Finds the site's URLs.
+
+        Without a date or include filter, sitemap parsing stops at three times
+        max_urls, which leaves room for deduplication and robots.txt to drop some.
 
         Args:
             url: The site, or any page of it.
@@ -700,15 +693,6 @@ class SiteMap:
                 if sitemap_urls:
                     strategies_used.append("sitemap_xml")
 
-                    # Only let parse_all() stop early when no downstream filter
-                    # can unpredictably drop a large fraction of records — those
-                    # filters run after this point and could otherwise leave us
-                    # under the requested limit despite more URLs being available.
-                    # robots.txt disallow rules are excluded from this check: they
-                    # typically remove a small, roughly uniform slice of a site's
-                    # URL space (unlike a narrow date range or include pattern,
-                    # which can trivially drop the vast majority of records), so
-                    # the overfetch margin below is expected to absorb them too.
                     filters_may_shrink_results = (
                         start_date is not None
                         or end_date is not None
@@ -737,8 +721,6 @@ class SiteMap:
                     crawl_records = await crawler.crawl(base_url, on_record=_bump)
                     all_records.extend(crawl_records)
 
-                # Respect robots.txt for sitemap-sourced URLs too (the HTML crawl
-                # fallback above already gates each fetch as it happens).
                 if self.respect_robots and all_records:
                     allowed_flags = await asyncio.gather(
                         *(robots.is_allowed(rec.url, base_url) for rec in all_records)
@@ -749,7 +731,7 @@ class SiteMap:
         finally:
             pbar.close()
 
-        logging.info(f"Strategies used: {strategies_used}")
+        logger.info(f"Strategies used: {strategies_used}")
 
         if start_date is not None or end_date is not None:
             filtered: list[URLRecord] = []

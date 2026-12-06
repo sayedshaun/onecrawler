@@ -1,5 +1,6 @@
 import asyncio
-from typing import AsyncGenerator, List, Literal, Optional, Union
+from typing import Literal, Optional, Union
+from collections.abc import AsyncGenerator
 from urllib.parse import urlparse
 
 from ..browser import GoogleChrome, close_quietly
@@ -10,7 +11,7 @@ from .base import BaseEngine
 from .link.deep import BFSRuntime
 from .link.helper import act_human_before_parse
 from .link.shallow import extract_url_from_current_page
-from .navigation import PageStatusError, check_status, goto, wait_to_retry
+from .navigation import PageLoader, reason
 from .pool import BrowserPool
 from .scheduler import BFScheduler
 from .scope import DEFAULT_MAX_PAGES, check_scope
@@ -18,7 +19,7 @@ from .scraper.genai.calls import LLMConfigurationError
 from .scraper.reader import PageReader, failed_result
 from .spider import LinkSpider
 
-Urls = Union[str, List[str]]
+Urls = Union[str, list[str]]
 
 
 def start_browser(settings: Settings) -> GoogleChrome:
@@ -30,7 +31,31 @@ def start_browser(settings: Settings) -> GoogleChrome:
     )
 
 
-class Scraper(BaseEngine):
+class ReadingEngine(BaseEngine):
+    """An engine that loads pages in a browser and reads each into a result."""
+
+    def __init__(self, settings: Settings):
+        super().__init__()
+        self.settings = settings
+        self.browser: Optional[GoogleChrome] = None
+        self.reader: Optional[PageReader] = None
+
+    async def start(self):
+        """Starts the browser, and the LLM client when a schema is set."""
+        self._closed = False
+        self.reader = PageReader(self.settings)
+        self.browser = start_browser(self.settings)
+        await self.browser.start()
+
+    async def close(self):
+        """Closes the LLM client and the browser."""
+        if self.reader:
+            await self.reader.close()
+        if self.browser:
+            await self.browser.close()
+
+
+class Scraper(ReadingEngine):
     """Reads the pages you name, and only those.
 
     Each page gives one result with the same keys whatever the settings: ``url``,
@@ -48,25 +73,8 @@ class Scraper(BaseEngine):
     """
 
     def __init__(self, settings: Settings):
-        super().__init__()
-        self.settings = settings
-        self.browser: Optional[GoogleChrome] = None
-        self.reader: Optional[PageReader] = None
+        super().__init__(settings)
         self.semaphore = asyncio.Semaphore(settings.concurrency)
-
-    async def start(self):
-        """Starts the browser, and the LLM client when a schema is set."""
-        self._closed = False
-        self.reader = PageReader(self.settings)
-        self.browser = start_browser(self.settings)
-        await self.browser.start()
-
-    async def close(self):
-        """Closes the LLM client and the browser."""
-        if self.reader:
-            await self.reader.close()
-        if self.browser:
-            await self.browser.close()
 
     async def stream(self, urls: Urls) -> AsyncGenerator[dict, None]:
         """Yields each page's result as it is done, in the order they finish.
@@ -97,7 +105,7 @@ class Scraper(BaseEngine):
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def run(self, urls: Urls) -> List[dict]:
+    async def run(self, urls: Urls) -> list[dict]:
         """Reads every page; results come back in the order of ``urls``.
 
         Args:
@@ -116,63 +124,48 @@ class Scraper(BaseEngine):
             try:
                 html = await self._load(url)
             except Exception as exc:
-                self.logger.warning("Could not load %s: %s", url, _reason(exc))
-                return failed_result(url, f"Could not load the page: {_reason(exc)}")
+                self.logger.warning("Could not load %s: %s", url, reason(exc))
+                return failed_result(url, f"Could not load the page: {reason(exc)}")
 
             try:
                 result = await self.reader.read(url, html)
             except LLMConfigurationError:
                 raise
             except Exception as exc:
-                self.logger.warning("Could not read %s: %s", url, _reason(exc))
-                return failed_result(url, f"Could not read the page: {_reason(exc)}")
+                self.logger.warning("Could not read %s: %s", url, reason(exc))
+                return failed_result(url, f"Could not read the page: {reason(exc)}")
 
         if self.settings.keep_html:
             result["html"] = html
         return result
 
     async def _load(self, url: str) -> str:
-        """The page's rendered HTML, trying ``retries`` more times with twice the time
-        after a load that failed, each on a page of its own, so through the next proxy
-        too.
+        """The page's rendered HTML, each try on a page of its own, so through the next
+        proxy too.
 
         Raises:
             Exception: The last load's error, when no load worked.
         """
-        timeout = self.settings.timeout_ms
-        for attempt in range(1, self.settings.attempts + 1):
-            page = await self.browser.new_page()
-            try:
-                response = await goto(
-                    page,
-                    url,
-                    wait_until=self.settings.browser.wait_until,
-                    timeout=timeout,
-                    settle=self.settings.browser.settle,
-                )
-                self.browser.report(page, loaded=True)
-                check_status(response)
-                if self.settings.browser.human:
-                    await act_human_before_parse(page)
-                return await page.content()
-            except PageStatusError as exc:
-                if exc.lasting or attempt == self.settings.attempts:
-                    raise
-                await wait_to_retry(exc, url)
-            except Exception as exc:
-                self.browser.report(page, loaded=False)
-                if attempt == self.settings.attempts:
-                    raise
-                timeout *= 2
-                self.logger.info(
-                    "Loading %s failed; trying again with %d s: %s",
-                    url,
-                    timeout // 1000,
-                    _reason(exc),
-                )
-            finally:
-                await close_quietly(page)
-        raise AssertionError("unreachable: the last attempt returns or raises")
+        loader = PageLoader(
+            self.settings.attempts,
+            self.settings.timeout_ms,
+            self.settings.browser.wait_until,
+            self.settings.browser.settle,
+            self.browser.report,
+        )
+
+        async def open_page(previous):
+            if previous is not None:
+                await close_quietly(previous)
+            return await self.browser.new_page()
+
+        page = await loader.load(url, open_page, close_quietly)
+        try:
+            if self.settings.browser.human:
+                await act_human_before_parse(page)
+            return await page.content()
+        finally:
+            await close_quietly(page)
 
 
 class LinkExtractor(BaseEngine):
@@ -209,9 +202,9 @@ class LinkExtractor(BaseEngine):
         *,
         max_pages: Optional[int] = DEFAULT_MAX_PAGES,
         follow: Literal["site", "page"] = "site",
-        include_urls: Optional[List[str]] = None,
-        exclude_urls: Optional[List[str]] = None,
-    ) -> List[str]:
+        include_urls: Optional[list[str]] = None,
+        exclude_urls: Optional[list[str]] = None,
+    ) -> list[str]:
         """Finds the links of ``url``'s site.
 
         Args:
@@ -253,8 +246,8 @@ class LinkExtractor(BaseEngine):
         url: str,
         *,
         max_pages: Optional[int] = DEFAULT_MAX_PAGES,
-        include_urls: Optional[List[str]] = None,
-        exclude_urls: Optional[List[str]] = None,
+        include_urls: Optional[list[str]] = None,
+        exclude_urls: Optional[list[str]] = None,
     ) -> AsyncGenerator[str, None]:
         """Yields the links of ``url``'s site as they are found, following links across
         the site; arguments as ``run``."""
@@ -288,10 +281,3 @@ class LinkExtractor(BaseEngine):
                 yield link
         finally:
             await pool.close()
-
-
-def _reason(exc: BaseException) -> str:
-    """An error's first line, which says what went wrong without Playwright's call
-    log."""
-    text = str(exc).strip().splitlines()
-    return text[0] if text else type(exc).__name__

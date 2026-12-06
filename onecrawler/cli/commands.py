@@ -1,13 +1,15 @@
 """The ``onecrawler`` commands: crawl, links, sitemap and scrape.
 
-``extract`` lives in its own module.
+``extract`` lives in its own module. Examples sit in each command's epilog, since the
+docstring formatter would break their URLs apart.
 """
 
 import sys
 from contextlib import aclosing
 from enum import Enum
 from pathlib import Path
-from typing import Annotated, AsyncIterator, Callable, List, Optional, Tuple
+from typing import Annotated, Optional
+from collections.abc import AsyncIterator, Callable
 from urllib.parse import urlparse
 
 import typer
@@ -54,15 +56,14 @@ class Content(str, Enum):
 
 
 def _http_url(value: str) -> str:
-    # Without a scheme the browser cannot navigate at all, and the run would end
-    # with nothing to show and no clear reason.
+    """Rejects a URL without a scheme, which the browser cannot navigate to at all."""
     parsed = urlparse(value)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise typer.BadParameter(f"must be an http:// or https:// URL, got {value!r}")
     return value
 
 
-def _http_urls(values: List[str]) -> List[str]:
+def _http_urls(values: list[str]) -> list[str]:
     return [_http_url(value) for value in values]
 
 
@@ -117,7 +118,7 @@ FollowLinks = Annotated[
     ),
 ]
 Include = Annotated[
-    Optional[List[str]],
+    Optional[list[str]],
     typer.Option(
         "--include",
         "-i",
@@ -127,7 +128,7 @@ Include = Annotated[
     ),
 ]
 Exclude = Annotated[
-    Optional[List[str]],
+    Optional[list[str]],
     typer.Option(
         "--exclude",
         "-e",
@@ -146,7 +147,7 @@ PageContent = Annotated[
     ),
 ]
 ExcludeSelector = Annotated[
-    Optional[List[str]],
+    Optional[list[str]],
     typer.Option(
         "--exclude-selector",
         metavar="CSS",
@@ -274,7 +275,7 @@ LoadMore = Annotated[
 ]
 
 
-def _page_range(value: Optional[str]) -> Optional[Tuple[int, int]]:
+def _page_range(value: Optional[str]) -> Optional[tuple[int, int]]:
     if value is None:
         return None
     first, _, last = value.partition("-")
@@ -363,8 +364,8 @@ def _destination(output: Optional[Path], json_output: bool) -> Sink:
 
 
 def _display(sink: Sink, quiet: bool, verbose: int) -> Display:
-    # Results printed to a terminal are progress enough; a bar redrawn under
-    # them would tear the lines apart.
+    """Hides the bar when results print to a terminal; redrawn under them, it would tear
+    their lines apart."""
     printing_to_terminal = sink.is_stdout and sys.stdout.isatty()
     return Display(quiet=quiet or printing_to_terminal, every_result=verbose >= 1)
 
@@ -375,10 +376,12 @@ async def _emit(
     display: Display,
     describe: Callable[[object], str],
 ) -> int:
-    """Writes every result, failed pages too, and returns how many failed."""
+    """Writes every result, failed pages too, and returns how many failed.
+
+    ``results`` is closed on any error, such as a closed pipe, so its crawl workers do
+    not run on while the browser closes.
+    """
     failed = 0
-    # aclosing: an error raised here (a closed pipe, say) would otherwise leave the
-    # generator, and the crawl workers behind it, running while the browser closes.
     async with aclosing(results):
         async for item in results:
             sink.write(item)
@@ -419,7 +422,6 @@ def _finish(
         )
 
 
-# Examples sit in the epilog: the docstring formatter would break their URLs apart.
 _CRAWL_EXAMPLES = (
     "[dim]onecrawler crawl https://example.com -n 20 -o pages.jsonl\n\n"
     "onecrawler crawl https://example.com/news --llm gpt-4o-mini --pages 2-5\n\n"
@@ -536,7 +538,6 @@ def links(
     display = _display(sink, quiet, verbose)
 
     async def discovered(extractor: LinkExtractor) -> AsyncIterator[str]:
-        # Following the site streams; the start page alone is read in one go.
         if follow is Follow.site:
             async with aclosing(extractor.stream(url, **scope)) as stream:
                 async for link in stream:
@@ -611,7 +612,7 @@ def sitemap(
 @app.command()
 def scrape(
     urls: Annotated[
-        List[str],
+        list[str],
         typer.Argument(
             callback=_http_urls, help="One or more page URLs.", show_default=False
         ),
@@ -666,6 +667,5 @@ def scrape(
 
 
 def main() -> None:
-    # Click treats a bare command as a usage error (exit 2); asking for the overview
-    # is not one.
+    """Shows the overview for a bare command, which Click would call a usage error."""
     app(args=sys.argv[1:] or ["--help"])

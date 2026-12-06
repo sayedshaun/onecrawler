@@ -6,7 +6,7 @@ import json
 from contextlib import aclosing
 from enum import Enum
 from pathlib import Path
-from typing import Annotated, Optional, Type
+from typing import Annotated, Optional
 
 import typer
 from pydantic import BaseModel
@@ -170,11 +170,9 @@ def extract(
                             failed += record.get("error") is not None
                             display.advance(_line(record))
         except LLMConfigurationError as exc:
-            # The provider refusing the key, model or URL fails every page alike.
             error(str(exc))
             raise CommandFailed() from exc
         except ValueError as exc:
-            # A line of the pages file that is not a JSON object.
             error(str(exc))
             raise CommandFailed() from exc
         finally:
@@ -184,7 +182,7 @@ def extract(
     run(go())
 
 
-def load_schema(spec: str) -> Type[BaseModel]:
+def load_schema(spec: str) -> type[BaseModel]:
     """Imports the pydantic model ``spec`` names, as ``FILE.py:CLASS`` or
     ``MODULE:CLASS``.
 

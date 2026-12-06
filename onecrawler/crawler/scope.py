@@ -1,7 +1,7 @@
 """Which pages a crawl visits: the arguments ``run()`` and ``stream()`` take."""
 
 import sys
-from typing import List, Optional
+from typing import Optional
 
 from ..settings.navigator import Navigator
 
@@ -13,7 +13,6 @@ class _DefaultCap(int):
     ``50`` passed on purpose can be told apart from it."""
 
 
-# Pages a crawl keeps when no max_pages is given, and the cap that means none.
 DEFAULT_MAX_PAGES = _DefaultCap(50)
 NO_LIMIT = sys.maxsize
 
@@ -22,8 +21,8 @@ def check_scope(
     max_pages: Optional[int],
     follow: str,
     navigator: Optional[Navigator] = None,
-    include_urls: Optional[List[str]] = None,
-    exclude_urls: Optional[List[str]] = None,
+    include_urls: Optional[list[str]] = None,
+    exclude_urls: Optional[list[str]] = None,
 ) -> int:
     """Checks a crawl's arguments, before any page loads, and returns its page cap.
 

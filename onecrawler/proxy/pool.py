@@ -1,12 +1,12 @@
 import logging
 import time
-from typing import Callable, Dict, List, Optional
+from typing import Optional
+from collections.abc import Callable
 
 from .proxy import Proxy
 
 logger = logging.getLogger(__name__)
 
-# Failures in a row after which a proxy is benched, and for how long.
 MAX_FAILURES = 3
 BENCH_SECONDS = 60.0
 
@@ -19,12 +19,12 @@ class ProxyPool:
     otherwise fail every page it is given for the whole crawl.
 
     Attributes:
-        proxies (List[Proxy]): The proxies in the pool.
+        proxies (list[Proxy]): The proxies in the pool.
     """
 
     def __init__(
         self,
-        proxies: Optional[List[Proxy]] = None,
+        proxies: Optional[list[Proxy]] = None,
         max_failures: int = MAX_FAILURES,
         bench_seconds: float = BENCH_SECONDS,
         clock: Callable[[], float] = time.monotonic,
@@ -32,7 +32,7 @@ class ProxyPool:
         """Initializes the ProxyPool.
 
         Args:
-            proxies (Optional[List[Proxy]]): The proxies, used in turn.
+            proxies (Optional[list[Proxy]]): The proxies, used in turn.
             max_failures (int): Failures in a row that bench a proxy.
             bench_seconds (float): How long a benched proxy is left out.
             clock (Callable[[], float]): Monotonic seconds; replaced in tests.
@@ -42,12 +42,12 @@ class ProxyPool:
         self.bench_seconds = bench_seconds
         self._clock = clock
         self._turn = 0
-        self._failures: Dict[int, int] = {}
-        self._benched_until: Dict[int, float] = {}
+        self._failures: dict[int, int] = {}
+        self._benched_until: dict[int, float] = {}
         self._warned_all_benched = False
 
     @classmethod
-    def from_urls(cls, urls: Optional[List[str]]) -> "ProxyPool":
+    def from_urls(cls, urls: Optional[list[str]]) -> "ProxyPool":
         """A pool of the proxies at ``urls``, such as ``Settings.proxies``."""
         return cls([Proxy.from_url(url) for url in urls or []])
 
@@ -77,7 +77,7 @@ class ProxyPool:
             self._turn = (self._turn + 1) % len(self.proxies)
             if index in usable:
                 return self.proxies[index]
-        return self.proxies[usable[0]]  # unreachable: usable is not empty
+        return self.proxies[usable[0]]
 
     def succeeded(self, proxy: Optional[Proxy]) -> None:
         """Records a request through ``proxy`` that worked."""
@@ -88,10 +88,12 @@ class ProxyPool:
 
     def failed(self, proxy: Optional[Proxy]) -> None:
         """Records a request through ``proxy`` that failed; benches it after
-        ``max_failures`` failures in a row."""
+        ``max_failures`` failures in a row.
+
+        A pool of one proxy never benches it, as there is nothing to rotate to.
+        """
         index = self._index(proxy)
         if index is None or len(self.proxies) < 2:
-            # With one proxy there is nothing to rotate to.
             return
         self._failures[index] = self._failures.get(index, 0) + 1
         if self._failures[index] >= self.max_failures:
@@ -114,5 +116,5 @@ class ProxyPool:
         return True
 
     def _index(self, proxy: Optional[Proxy]) -> Optional[int]:
-        # By identity: two entries with the same server are still two slots.
+        """By identity, since two entries with the same server are still two slots."""
         return next((i for i, p in enumerate(self.proxies) if p is proxy), None)

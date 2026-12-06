@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import re
-from typing import Any, Optional, Type
+from typing import Any, Optional
 
 from deepharness import Anthropic, Gemini, Ollama, OpenAI
 from deepharness.providers import LLM
@@ -31,7 +31,6 @@ _JSON_REPLY = (
 
 _FENCED = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
 
-# LLM options that reach the model; deepharness takes no others.
 _SENT = ("temperature", "reasoning_effort")
 
 
@@ -44,7 +43,7 @@ def _json_text(content: str) -> str:
     return content[start : end + 1] if 0 <= start < end else content
 
 
-def _reply_schema(schema: Type[BaseModel]) -> dict:
+def _reply_schema(schema: type[BaseModel]) -> dict:
     """The JSON schema a reply must follow, without the class name as its title: a model
     told ``"title": "Article"`` often nests its answer under ``"article"``."""
     reply = schema.model_json_schema()
@@ -52,7 +51,7 @@ def _reply_schema(schema: Type[BaseModel]) -> dict:
     return reply
 
 
-def _validate(schema: Type[BaseModel], text: str) -> BaseModel:
+def _validate(schema: type[BaseModel], text: str) -> BaseModel:
     """``text`` as an instance of ``schema``, read from inside a single key the model
     wrapped it in, such as ``{"article": {...}}``, when it does not fit as it is."""
     try:
@@ -75,7 +74,7 @@ class ModelManager:
 
     def __init__(
         self,
-        schema: Optional[Type[BaseModel]],
+        schema: Optional[type[BaseModel]],
         model_provider: str,
         model_name: str,
         api_key: Optional[str] = None,
@@ -96,7 +95,7 @@ class ModelManager:
 
     @classmethod
     def from_llm(
-        cls, llm: LLMSettings, schema: Optional[Type[BaseModel]] = None
+        cls, llm: LLMSettings, schema: Optional[type[BaseModel]] = None
     ) -> "ModelManager":
         """The model ``llm`` names, asked for replies that fit ``schema``."""
         return cls(
@@ -111,13 +110,14 @@ class ModelManager:
         )
 
     def _build_model(self) -> LLM:
+        """The provider's model; an OpenAI key is needed only without a base_url, since
+        a custom one is typically a keyless OpenAI-compatible server."""
         provider = self.model_provider
         options = self._options()
         if self.timeout:
             options["timeout"] = self.timeout
 
         if provider == "ollama":
-            # Ollama's OpenAI-compatible endpoint lives under /v1.
             base_url = (self.base_url or "http://localhost:11434").rstrip("/")
             if not base_url.endswith("/v1"):
                 base_url += "/v1"
@@ -132,9 +132,6 @@ class ModelManager:
             return Anthropic(self.model_name, self.api_key, **options)
 
         if provider == "openai":
-            # A custom base_url means an OpenAI-compatible server (llama.cpp,
-            # vLLM, LM Studio, ...), which is typically keyless. Only require a
-            # key when targeting the real api.openai.com default.
             if not (self.api_key or self.base_url or os.environ.get("OPENAI_API_KEY")):
                 raise ValueError(
                     "api_key is required for OpenAI: pass LLM(api_key=...) or set "
@@ -155,6 +152,7 @@ class ModelManager:
             logger.warning("temperature is not sent to %s", name)
 
     def _options(self) -> dict[str, Any]:
+        """The options in ``_SENT``, the only ones deepharness takes."""
         unsent = sorted(set(self.provider_kwargs) - set(_SENT))
         if unsent:
             logger.warning(
@@ -170,11 +168,14 @@ class ModelManager:
     async def generate(
         self,
         prompt: str,
-        schema: Optional[Type[BaseModel]] = None,
+        schema: Optional[type[BaseModel]] = None,
         system: Optional[str] = None,
     ) -> Any:
         """The model's reply to ``prompt``: an instance of ``schema``, or its text when
         there is no schema.
+
+        deepharness's timeout bounds each request; ``timeout`` also bounds the whole call
+        with its retries, so a model that keeps failing slowly is still given up on.
 
         Raises:
             TimeoutError: When the call takes longer than ``timeout``.
@@ -193,8 +194,6 @@ class ModelManager:
             messages.insert(0, {"role": "system", "content": system})
 
         call = self.model.agenerate(messages, output_schema=reply_schema)
-        # deepharness's timeout bounds each request; this bounds the call with its
-        # retries, so a model that keeps failing slowly is still given up on.
         response = await (
             asyncio.wait_for(call, self.timeout) if self.timeout else call
         )

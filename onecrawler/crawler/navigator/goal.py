@@ -9,7 +9,7 @@ dates by the same check as ``filters.by_date``.
 import logging
 from dataclasses import dataclass
 from datetime import date
-from typing import List, Optional, Tuple
+from typing import Optional
 
 from pydantic import BaseModel
 
@@ -19,7 +19,6 @@ from ..scraper.genai.model import ModelManager
 
 logger = logging.getLogger(__name__)
 
-# Tries at reading the goal before the crawl gives up on it.
 ATTEMPTS = 2
 
 SYSTEM_PROMPT = """You turn what a person wants from a web crawl into fields. A crawler
@@ -57,8 +56,8 @@ class Goal:
     """What a crawl keeps, as read from its goal; None where the goal says nothing."""
 
     topic: Optional[str] = None
-    dates: Optional[Tuple[Optional[date], Optional[date]]] = None
-    pages: Optional[Tuple[int, int]] = None
+    dates: Optional[tuple[Optional[date], Optional[date]]] = None
+    pages: Optional[tuple[int, int]] = None
 
 
 class GoalError(ValueError):
@@ -106,7 +105,7 @@ async def read_goal(
 
 def describe(goal: Goal) -> str:
     """What ``goal`` keeps, in a line for the log."""
-    parts: List[str] = []
+    parts: list[str] = []
     if goal.topic:
         parts.append(f"topic={goal.topic!r}")
     if goal.dates:

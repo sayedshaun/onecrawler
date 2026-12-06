@@ -1,5 +1,6 @@
 import logging
-from typing import Callable, List, Optional, Sequence
+from typing import Optional
+from collections.abc import Callable, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +36,7 @@ class FilterChain:
     """Composable filter system (AND / OR / NOT)."""
 
     def __init__(self, *filters: Callable[[dict], bool], mode: str = "AND"):
-        self.filters: List[Callable[[dict], bool]] = list(filters)
+        self.filters: list[Callable[[dict], bool]] = list(filters)
         self.mode = mode.upper()
 
     def add(self, f: Callable[[dict], bool]):

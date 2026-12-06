@@ -1,7 +1,9 @@
+from collections.abc import Callable
+
 from .base import FilterChain
 
 
-def AND(*filters):
+def AND(*filters: Callable[[dict], bool]) -> FilterChain:
     """Combine filters so an item passes only if ALL of them accept it.
 
     Args:
@@ -13,7 +15,7 @@ def AND(*filters):
     return FilterChain(*filters, mode="AND")
 
 
-def OR(*filters):
+def OR(*filters: Callable[[dict], bool]) -> FilterChain:
     """Combine filters so an item passes if ANY of them accepts it.
 
     Args:
@@ -25,15 +27,14 @@ def OR(*filters):
     return FilterChain(*filters, mode="OR")
 
 
-def NOT(f):
+def NOT(f: Callable[[dict], bool]) -> Callable[[dict], bool]:
     """Negate a filter predicate.
 
     Args:
         f (Callable[[dict], bool]): The filter predicate to negate.
 
     Returns:
-        Callable[[dict], bool]: A predicate accepting an item only when ``f``
-        rejects it.
+        Callable[[dict], bool]: A predicate accepting what ``f`` rejects.
 
     Warning:
         Field-dependent filters (e.g. ``by_keywords``, ``by_date``) return

@@ -1,8 +1,12 @@
+"""Human-like browsing and link filtering for link extraction.
+
+The pauses and motions are slow enough to pass for a person without stalling a crawl.
+"""
+
 import asyncio
 import logging
 import random
 from fnmatch import fnmatchcase
-from typing import List
 from urllib.parse import urlparse
 
 from playwright.async_api import Page
@@ -10,8 +14,6 @@ from playwright.async_api import Page
 logger = logging.getLogger(__name__)
 
 
-# How a person browses, roughly: these keep human-like browsing slow enough to pass
-# for one without stalling a crawl.
 MIN_DELAY, MAX_DELAY = 0.3, 1.2
 MAX_SCROLLS = 50
 SCROLL_PAUSE = 1.0
@@ -19,7 +21,6 @@ MIN_MOUSE_MOVES, MAX_MOUSE_MOVES = 5, 15
 MIN_MOUSE_STEPS, MAX_MOUSE_STEPS = 5, 20
 MIN_MOUSE_SLEEP, MAX_MOUSE_SLEEP = 0.1, 0.3
 
-# The mouse area of a page opened with no viewport.
 FALLBACK_VIEWPORT = {"width": 1366, "height": 768}
 
 
@@ -55,7 +56,8 @@ async def human_scroll(page: Page, max_scrolls: int = MAX_SCROLLS) -> None:
 
 
 async def human_mouse_move(page: Page) -> None:
-    """Moves the mouse to random points within the page's viewport."""
+    """Moves the mouse to random points within the page's viewport, or a laptop-sized
+    area for a page opened with none."""
     viewport = page.viewport_size or FALLBACK_VIEWPORT
     try:
         for _ in range(random.randint(MIN_MOUSE_MOVES, MAX_MOUSE_MOVES)):
@@ -71,7 +73,7 @@ async def human_mouse_move(page: Page) -> None:
 
 
 def wildcard_link_match(
-    link: str, base_prefix: str, include_pattern: List[str]
+    link: str, base_prefix: str, include_pattern: list[str]
 ) -> bool:
     """Return True if *link* belongs to the site and matches the section filter.
 

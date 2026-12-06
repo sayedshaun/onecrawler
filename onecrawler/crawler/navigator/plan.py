@@ -1,7 +1,11 @@
-"""The model's plan for crawling one kind of page, and what it finds on a page."""
+"""The model's plan for crawling one kind of page, and what it finds on a page.
+
+A page with fewer than ``MIN_ITEMS`` item links is not the listing a plan was made for.
+"""
 
 from dataclasses import dataclass, field
-from typing import Callable, List, Literal, Tuple
+from typing import Literal
+from collections.abc import Callable
 
 from pydantic import BaseModel
 
@@ -9,7 +13,6 @@ from .dom import find, link_urls, parse, place_of, text_of
 
 _REL_NEXT = "//link[@rel='next'] | //a[@rel='next']"
 
-# Fewer item links than this and a page is not the listing a plan was made for.
 MIN_ITEMS = 2
 
 
@@ -29,7 +32,7 @@ class NavigationPlan(BaseModel):
 class ItemReview(BaseModel):
     """The model's look at the links its plan's item_links found."""
 
-    not_items: List[int]
+    not_items: list[int]
     item_links: str
 
 
@@ -37,27 +40,29 @@ class ItemReview(BaseModel):
 class PageLinks:
     """What a plan found on one page, same-site links only."""
 
-    items: List[str] = field(default_factory=list)
-    next_page: List[str] = field(default_factory=list)
-    listings: List[str] = field(default_factory=list)
+    items: list[str] = field(default_factory=list)
+    next_page: list[str] = field(default_factory=list)
+    listings: list[str] = field(default_factory=list)
     has_load_more: bool = False
 
 
 def read_links(
     plan: NavigationPlan, html: str, url: str, same_site: Callable[[str], bool]
 ) -> PageLinks:
-    """Runs ``plan``'s XPath on ``html``, keeping links ``same_site`` accepts."""
+    """Runs ``plan``'s XPath on ``html``, keeping links ``same_site`` accepts.
+
+    Without a next-page XPath, the page's own rel="next" is used, where CMSs name the
+    next page of a list.
+    """
     tree = parse(html)
 
-    def links(xpath: str) -> List[str]:
+    def links(xpath: str) -> list[str]:
         return [
             u for u in link_urls(find(tree, xpath), url) if same_site(u) and u != url
         ]
 
     items = links(plan.item_links)
     item_set = set(items)
-    # Without one from the model, the page's own rel="next", where CMSs name the
-    # next page of a list.
     next_page = links(plan.next_page) if plan.next_page.strip() else links(_REL_NEXT)
     return PageLinks(
         items=items,
@@ -69,10 +74,10 @@ def read_links(
 
 def item_links_with_text(
     plan: NavigationPlan, html: str, url: str, same_site: Callable[[str], bool]
-) -> List[Tuple[str, str, str]]:
+) -> list[tuple[str, str, str]]:
     """Each item link ``plan`` finds on ``html``, once each, with the text it shows and
     where it sits on the page (see ``place_of``)."""
-    seen: dict[str, Tuple[str, str, str]] = {}
+    seen: dict[str, tuple[str, str, str]] = {}
     for match in find(parse(html), plan.item_links):
         for link in link_urls([match], url):
             if same_site(link) and link != url:
@@ -80,7 +85,7 @@ def item_links_with_text(
     return list(seen.values())
 
 
-def problems(plan: NavigationPlan, found: PageLinks) -> List[str]:
+def problems(plan: NavigationPlan, found: PageLinks) -> list[str]:
     """Lists what the plan claims but the page does not bear out."""
     if plan.page_kind != "listing":
         return []
@@ -105,6 +110,6 @@ def problems(plan: NavigationPlan, found: PageLinks) -> List[str]:
     return issues
 
 
-def without(plan: NavigationPlan, parts: List[str]) -> NavigationPlan:
+def without(plan: NavigationPlan, parts: list[str]) -> NavigationPlan:
     """Returns ``plan`` with the named parts emptied, to keep what checked out."""
     return plan.model_copy(update={part: "" for part in parts})

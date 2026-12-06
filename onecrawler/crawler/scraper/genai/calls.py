@@ -1,7 +1,7 @@
 """One structured LLM call, with the failures every caller must treat alike."""
 
 import logging
-from typing import Any, Optional, Type
+from typing import Any, Optional
 
 import httpx
 from pydantic import BaseModel
@@ -10,7 +10,6 @@ from .model import ModelManager
 
 logger = logging.getLogger(__name__)
 
-# Statuses no retry can fix: a wrong key, a key without access, a wrong model or URL.
 _CONFIGURATION_STATUSES = {401, 403, 404}
 
 
@@ -23,7 +22,7 @@ class LLMConfigurationError(RuntimeError):
 
 
 async def ask(
-    llm: ModelManager, prompt: str, schema: Type[BaseModel], system: str
+    llm: ModelManager, prompt: str, schema: type[BaseModel], system: str
 ) -> Optional[Any]:
     """Returns the model's structured reply, or None when this one call failed.
 

@@ -11,7 +11,8 @@ import asyncio
 import json
 import logging
 from pathlib import Path
-from typing import AsyncIterator, Iterable, Iterator, List, Union
+from typing import Union
+from collections.abc import AsyncIterator, Iterable, Iterator
 
 from .crawler.scraper.genai.calls import LLMConfigurationError
 from .crawler.scraper.reader import PageReader, failed_result
@@ -21,7 +22,6 @@ logger = logging.getLogger(__name__)
 
 Pages = Union[str, Path, Iterable[dict]]
 
-# What a saved page already says about itself, kept in its new result.
 _KEPT_KEYS = ("title", "author", "date", "content")
 
 
@@ -67,7 +67,7 @@ class Extractor:
     async def close(self) -> None:
         await self.reader.close()
 
-    async def run(self, pages: Pages) -> List[dict]:
+    async def run(self, pages: Pages) -> list[dict]:
         """Extracts every page; results come back in the order of ``pages``.
 
         Raises:

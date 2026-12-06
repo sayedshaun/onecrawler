@@ -3,7 +3,7 @@
 import json
 import sys
 from pathlib import Path
-from typing import Any, List, Optional, TextIO
+from typing import Any, Optional, TextIO
 
 
 class Sink:
@@ -23,7 +23,7 @@ class Sink:
         self._stream = stream
         self._as_array = as_array
         self._owns_stream = owns_stream
-        self._collected: List[Any] = []
+        self._collected: list[Any] = []
         self.count = 0
 
     @classmethod
@@ -40,6 +40,7 @@ class Sink:
         return self._stream is sys.stdout
 
     def write(self, item: Any) -> None:
+        """Writes ``item``, flushing each line so a reader on a pipe sees it at once."""
         self.count += 1
         if self._stream is None:
             return
@@ -49,7 +50,6 @@ class Sink:
 
         line = item if isinstance(item, str) else json.dumps(item, ensure_ascii=False)
         self._stream.write(line + "\n")
-        # Flushed per item so a reader on a pipe sees each one as it lands.
         self._stream.flush()
 
     def close(self) -> None:

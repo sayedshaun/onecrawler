@@ -6,7 +6,7 @@
 
 ### Crawling hard? Not anymore.
 
-**Async Python crawling: sitemap discovery, browser extraction, AI navigation and LLM-structured output, driven by one `Settings` object.**
+**Turn any website into clean text or structured data, fast.**
 
 [![CI](https://github.com/sayedshaun/onecrawler/actions/workflows/ci.yml/badge.svg)](https://github.com/sayedshaun/onecrawler/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11--3.14-blue.svg)](https://www.python.org/downloads/)

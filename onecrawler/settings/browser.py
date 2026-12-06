@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Optional
 
 WAIT_UNTIL = ("commit", "domcontentloaded", "load", "networkidle")
 
@@ -27,9 +27,9 @@ class Browser:
         locale (str): The browser's locale, such as ``"en-US"``.
         timezone (Optional[str]): The timezone, such as ``"Europe/Berlin"``.
             ``None`` uses the machine's own.
-        headers (Optional[Dict[str, str]]): HTTP headers sent with every request.
-        viewport (Optional[Dict[str, int]]): The page size in pixels.
-        args (List[str]): Command-line arguments for Chromium.
+        headers (Optional[dict[str, str]]): HTTP headers sent with every request.
+        viewport (Optional[dict[str, int]]): The page size in pixels.
+        args (list[str]): Command-line arguments for Chromium.
         channel (Optional[str]): A browser channel instead of the bundled Chromium,
             such as ``"chrome"`` or ``"msedge"``.
         executable_path (Optional[str]): A browser executable instead of the bundled
@@ -45,11 +45,11 @@ class Browser:
     user_agent: Optional[str] = DEFAULT_USER_AGENT
     locale: str = "en-US"
     timezone: Optional[str] = None
-    headers: Optional[Dict[str, str]] = None
-    viewport: Optional[Dict[str, int]] = field(
+    headers: Optional[dict[str, str]] = None
+    viewport: Optional[dict[str, int]] = field(
         default_factory=lambda: {"width": 1366, "height": 768}
     )
-    args: List[str] = field(
+    args: list[str] = field(
         default_factory=lambda: [
             "--no-sandbox",
             "--disable-blink-features=AutomationControlled",
