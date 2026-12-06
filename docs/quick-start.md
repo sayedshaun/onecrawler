@@ -28,7 +28,7 @@ Install the Playwright browser only when you plan to use `Crawler`, `Scraper` or
 For a quick one-off crawl without writing a script:
 
 ```bash
-onecrawler install-browser
+python -m playwright install chromium
 onecrawler crawl https://example.com -n 20 -o pages.jsonl
 ```
 

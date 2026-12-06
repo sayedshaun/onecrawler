@@ -1,9 +1,8 @@
-"""The ``onecrawler`` commands: crawl, links, sitemap, scrape and install-browser.
+"""The ``onecrawler`` commands: crawl, links, sitemap and scrape.
 
 ``extract`` lives in its own module.
 """
 
-import subprocess
 import sys
 from contextlib import aclosing
 from enum import Enum
@@ -664,30 +663,6 @@ def scrape(
         _finish(sink, display, "page", first, output, failed)
 
     run(go())
-
-
-@app.command("install-browser")
-def install_browser(
-    with_deps: Annotated[
-        bool,
-        typer.Option(
-            "--with-deps",
-            help="Also install the system libraries Chromium needs (Linux; may "
-            "ask for sudo).",
-        ),
-    ] = False,
-) -> None:
-    """Download the Chromium OneCrawler drives; needed once per machine."""
-    command = [sys.executable, "-m", "playwright", "install", "chromium"]
-    if with_deps:
-        command.append("--with-deps")
-
-    console.print("Installing Chromium for Playwright…")
-    code = subprocess.call(command)
-    if code != 0:
-        error("Chromium could not be installed; see the output above.")
-        raise typer.Exit(code)
-    console.print("[green]✓[/] Chromium is ready.")
 
 
 def main() -> None:

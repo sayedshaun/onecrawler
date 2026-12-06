@@ -154,5 +154,6 @@ scrolls and mouse moves that pass for a person without stalling a crawl.
 | `-s`, `--strategy deep\|shallow` | `--follow site\|page` |
 | `-x`, `--extractor heuristic\|markdownify` | `--content article\|page` |
 | `-f`, `--format` | Removed |
+| `onecrawler install-browser` | Removed: run `python -m playwright install chromium` |
 | `--ai-model`, `--ai-base-url`, `--ai-api-key` | `--llm`, `--llm-base-url`, `--llm-api-key` |
 | `extract --retries 2` (calls in all) | `extract --retries 1` (asks again after the first) |

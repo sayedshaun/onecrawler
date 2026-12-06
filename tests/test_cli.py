@@ -292,7 +292,7 @@ class TestCrawl:
         result = invoke("crawl", "https://example.com")
 
         assert result.exit_code == 1
-        assert "onecrawler install-browser" in result.stderr
+        assert "python -m playwright install chromium" in result.stderr
 
     def test_other_browser_errors_propagate(self):
         FakeEngine.error = PlaywrightError("Target closed")
