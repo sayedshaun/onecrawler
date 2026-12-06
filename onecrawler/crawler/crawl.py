@@ -1,39 +1,36 @@
-import asyncio
-import contextlib
 import logging
 import sys
 from dataclasses import replace
 from typing import AsyncGenerator, Callable, Dict, List, Literal, Optional, Tuple
 from urllib.parse import urlparse
 
-from ..browser import DEFAULT_TIMEOUT_MS, GoogleChrome, close_quietly
+from ..browser import GoogleChrome, close_quietly
 from ..settings.crawler import Settings
 from ..settings.llm import LLM
 from ..settings.navigator import Navigator as NavigatorSettings
 from ..filters import AND, by_date
-from ..utils.progress import make_progress_bar
 from .base import BaseEngine
 from .engine import start_browser
 from .link.helper import (
     act_human_after_parse,
     act_human_before_parse,
-    wildcard_link_match,
 )
 from .navigation import PageLoader, PageStatusError, reason
 from .navigator import NavigationPlan, Navigator, page_url
 from .navigator.goal import Goal, read_goal
-from .pool import BrowserPool, BrowserPoolExhausted
+from .pool import BrowserPool
+from .runtime import CrawlRuntime
 from .scheduler import BFScheduler
-from .scope import DEFAULT_MAX_PAGES, NO_LIMIT, check_scope
+from .scope import DEFAULT_MAX_PAGES, check_scope
 from .scraper.genai.calls import LLMConfigurationError
 from .scraper.genai.model import ModelManager
 from .scraper.reader import PageReader, failed_result
-from .spider import LinkSpider, redirected_origin
+from .spider import LinkSpider
 
 logger = logging.getLogger(__name__)
 
 
-class CrawlerRuntime:
+class CrawlerRuntime(CrawlRuntime):
     """Runs one breadth-first crawl of a single site to completion.
 
     A ``CrawlerRuntime`` is a short-lived, single-use worker pool: it owns a
@@ -56,6 +53,8 @@ class CrawlerRuntime:
     counted along its next-page links and "load more" clicks. ``planned_by`` keeps the
     navigator after the crawl falls back to following every link.
     """
+
+    FATAL = (LLMConfigurationError,)
 
     def __init__(
         self,
@@ -81,85 +80,42 @@ class CrawlerRuntime:
         attempts: int = 1,
         start_page_only: bool = False,
     ):
-        self.scheduler = scheduler
-        self.pool = pool
-        self.spider = spider
+        super().__init__(
+            scheduler,
+            pool,
+            spider,
+            base_prefix,
+            max_links,
+            include_pattern=include_pattern,
+            exclude_pattern=exclude_pattern,
+            human=human,
+            concurrency=concurrency,
+            streaming=streaming,
+            wait_until=wait_until,
+            timeout=timeout,
+            show_progress=show_progress,
+        )
         if reader is None:
             raise ValueError("CrawlerRuntime requires a PageReader")
         self.reader = reader
-
-        self.base_prefix = base_prefix
-        self.max_links = max_links
-        self.include_pattern = include_pattern
-        self.exclude_pattern = exclude_pattern
-        self.human = human
-        self.concurrency = concurrency
-
-        self.stop_event = asyncio.Event()
-
-        self.results = []
-        self.content = []
-        self.results_set = set()
-        self.lock = asyncio.Lock()
-        self.stream_queue = asyncio.Queue(maxsize=1000)
-        self.streaming = streaming
-        self.wait_until = wait_until or "domcontentloaded"
-        self.timeout = timeout or DEFAULT_TIMEOUT_MS
-        self.settle = settle
-        self.show_progress = show_progress
-        self.attempts = max(attempts, 1)
-        self.start_page_only = start_page_only
-        self._links_followed = False
-
-        self._active_workers = 0
-        self._active_lock = asyncio.Lock()
-
+        self.content: list = []
         self.content_filter = content_filter
         self.keep_html = keep_html
         self.navigator = navigator
         self.planned_by = navigator
         self.listing_pages = listing_pages
+        self.settle = settle
+        self.attempts = max(attempts, 1)
+        self.start_page_only = start_page_only
+        self._links_followed = False
         self._page_numbers: dict[str, int] = {}
         self._roles: dict[str, str] = {}
-        self._fatal_error: Optional[BaseException] = None
-        self._link_allowed_cache: dict = {}
-        self._origin_settled = False
 
-    async def _next_url(self) -> Optional[str]:
-        """Pulls the next URL from the scheduler, tracking active-worker count.
+    def _collected(self) -> list:
+        return self.content
 
-        Returns None if there is currently no URL to process (which may or may not mean
-        the crawl is finished).
-        """
-        url = await self.scheduler.next()
-        async with self._active_lock:
-            if url is None:
-                if self._active_workers == 0 and not await self.scheduler.has_next():
-                    self.stop_event.set()
-            else:
-                self._active_workers += 1
-        return url
-
-    async def _release_worker_slot(self):
-        async with self._active_lock:
-            self._active_workers -= 1
-
-    async def _acquire_page(self, url: str):
-        """Acquires a page from the pool, or returns None if this attempt should be
-        skipped.
-
-        Raises if the pool is permanently exhausted.
-        """
-        try:
-            return await self.pool.acquire()
-        except BrowserPoolExhausted as e:
-            logger.error("Browser pool permanently exhausted; aborting crawl: %s", e)
-            self._fatal_error = e
-            self.stop_event.set()
-            raise
-        except Exception as e:
-            logger.warning("Failed to acquire page for %s: %s", url, e)
-            return None
+    def _counts(self, item) -> bool:
+        return item["error"] is None
 
     async def _claim_for_extraction(self, url: str) -> bool:
         """Atomically checks whether url still needs extracting, and if so marks it as
@@ -233,27 +189,6 @@ class CrawlerRuntime:
             "Discovered %s/%s links; link=%s", len(self.results), self.max_links, url
         )
 
-    def _link_allowed(self, link: str) -> bool:
-        cached = self._link_allowed_cache.get(link)
-        if cached is not None:
-            return cached
-
-        allowed = self._compute_link_allowed(link)
-        self._link_allowed_cache[link] = allowed
-        return allowed
-
-    def _compute_link_allowed(self, link: str) -> bool:
-        """Applies include/exclude; LinkSpider.parse() already checked origin."""
-        if self.include_pattern and not wildcard_link_match(
-            link, self.base_prefix, self.include_pattern
-        ):
-            return False
-        if self.exclude_pattern and wildcard_link_match(
-            link, self.base_prefix, self.exclude_pattern
-        ):
-            return False
-        return True
-
     async def _schedule_links(self, links):
         if self.start_page_only:
             if self._links_followed:
@@ -265,26 +200,6 @@ class CrawlerRuntime:
             if not self._link_allowed(link):
                 continue
             await self.scheduler.add(link)
-
-    def _settle_origin(self, final_url: str) -> None:
-        """Re-anchors the crawl on the origin the first page actually landed on.
-
-        A seed that redirects — an apex domain sent to its ``www`` host, say — would
-        otherwise leave every link on the landing page looking cross-origin, and every
-        include/exclude pattern unmatchable, since those are tested against
-        ``base_prefix``. The crawl would stop after that one page.
-        """
-        self._origin_settled = True
-        origin = redirected_origin(self.base_prefix, final_url)
-        if origin is None:
-            return
-
-        logger.info(
-            "%s redirected to %s; crawling that origin", self.base_prefix, origin
-        )
-        self.base_prefix = origin
-        self.spider.retarget(origin)
-        self._link_allowed_cache.clear()
 
     async def _process_url(self, url: str, page):
         """Reads ``url``, closing any page opened for a retry; the worker releases
@@ -501,128 +416,6 @@ class CrawlerRuntime:
                 continue
             self._roles.setdefault(link, role)
             await self.scheduler.add(link, priority=priority)
-
-    async def worker(self):
-        while not self.stop_event.is_set():
-            url = await self._next_url()
-            if url is None:
-                await asyncio.sleep(0.05)
-                continue
-
-            try:
-                page = await self._acquire_page(url)
-            except BrowserPoolExhausted:
-                await self._release_worker_slot()
-                raise
-            if page is None:
-                await self._release_worker_slot()
-                continue
-
-            try:
-                await self._process_url(url, page)
-            except asyncio.CancelledError:
-                raise
-            except LLMConfigurationError as e:
-                logger.error("Stopping the crawl: %s", e)
-                self._fatal_error = e
-                self.stop_event.set()
-            except Exception as e:
-                logger.warning(
-                    "Worker error processing %s: [%s] %s", url, type(e).__name__, e
-                )
-            finally:
-                await self.pool.release(page)
-                await self._release_worker_slot()
-
-    def _spawn_workers(self) -> list:
-        return [asyncio.create_task(self.worker()) for _ in range(self.concurrency)]
-
-    def _make_progress_bar(self):
-        return make_progress_bar(
-            total=None if self.max_links >= NO_LIMIT else self.max_links,
-            desc="Crawling",
-            unit="page",
-            show_progress=self.show_progress,
-        )
-
-    async def run(self) -> list:
-        if self.max_links <= 0:
-            return []
-
-        tasks = self._spawn_workers()
-        pbar = self._make_progress_bar()
-
-        async def monitor():
-            last = 0
-            while not all(task.done() for task in tasks):
-                async with self.lock:
-                    current = len(self.results)
-                if current > last:
-                    pbar.update(current - last)
-                    last = current
-                await asyncio.sleep(0.2)
-            async with self.lock:
-                current = len(self.results)
-            if current > last:
-                pbar.update(current - last)
-
-        monitor_task = asyncio.create_task(monitor())
-
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        await monitor_task
-        pbar.close()
-
-        for result in results:
-            if isinstance(result, Exception):
-                logger.warning(
-                    "Worker task failed: [%s] %s", type(result).__name__, result
-                )
-
-        if self._fatal_error is not None:
-            raise self._fatal_error
-
-        return self.content
-
-    async def stream(self) -> AsyncGenerator[dict, None]:
-        if self.max_links <= 0:
-            return
-
-        tasks = self._spawn_workers()
-        pbar = self._make_progress_bar()
-
-        try:
-            while True:
-                try:
-                    item = await asyncio.wait_for(
-                        self.stream_queue.get(),
-                        timeout=0.5,
-                    )
-                    if item["error"] is None:
-                        pbar.update(1)
-                    yield item
-
-                except asyncio.TimeoutError:
-                    if all(task.done() for task in tasks) and self.stream_queue.empty():
-                        break
-
-        finally:
-            self.stop_event.set()
-            for task in tasks:
-                if not task.done():
-                    task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                results = await asyncio.gather(*tasks, return_exceptions=True)
-                for result in results:
-                    if isinstance(result, Exception) and not isinstance(
-                        result, asyncio.CancelledError
-                    ):
-                        logger.warning(
-                            "Worker task failed: [%s] %s", type(result).__name__, result
-                        )
-            pbar.close()
-
-            if self._fatal_error is not None:
-                raise self._fatal_error
 
 
 class Crawler(BaseEngine):

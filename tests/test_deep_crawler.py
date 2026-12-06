@@ -3,6 +3,9 @@ import sys
 
 import pytest
 
+from onecrawler.crawler.pool import BrowserPool
+from onecrawler.crawler.scheduler import BFScheduler
+from onecrawler.crawler.spider import LinkSpider
 from tests._support import load_link_modules
 
 _, deep_module = load_link_modules()
@@ -29,7 +32,7 @@ class TestDeepCrawler:
     pytestmark = pytest.mark.asyncio
 
     async def test_scheduler_prioritizes_priority_queue_and_deduplicates(self):
-        scheduler = deep_module.BFScheduler("https://example.com")
+        scheduler = BFScheduler("https://example.com")
 
         await scheduler.add("https://example.com/a")
         await scheduler.add("https://example.com/a")
@@ -42,7 +45,7 @@ class TestDeepCrawler:
         assert await scheduler.next() is None
 
     async def test_scheduler_skips_a_url_marked_visited(self):
-        scheduler = deep_module.BFScheduler("https://example.com")
+        scheduler = BFScheduler("https://example.com")
 
         await scheduler.mark_visited("https://www.example.com")
         await scheduler.add("https://www.example.com")
@@ -51,7 +54,7 @@ class TestDeepCrawler:
         assert await scheduler.next() is None
 
     async def test_scheduler_drops_a_queued_url_marked_visited(self):
-        scheduler = deep_module.BFScheduler("https://example.com")
+        scheduler = BFScheduler("https://example.com")
         await scheduler.add("https://example.com/a")
         await scheduler.add("https://example.com/b")
 
@@ -63,14 +66,14 @@ class TestDeepCrawler:
         assert not await scheduler.has_next()
 
     async def test_scheduler_respects_max_queue_size(self):
-        scheduler = deep_module.BFScheduler("https://example.com", max_queue_size=1)
+        scheduler = BFScheduler("https://example.com", max_queue_size=1)
 
         await scheduler.add("https://example.com/ignored")
 
         assert list(scheduler.queue) == ["https://example.com"]
 
     async def test_link_spider_returns_only_same_prefix_links(self):
-        spider = deep_module.LinkSpider("https://example.com")
+        spider = LinkSpider("https://example.com")
         page = FakePage(
             [
                 "https://example.com/a",
@@ -83,7 +86,7 @@ class TestDeepCrawler:
         assert await spider.parse(page) == ["https://example.com/a"]
 
     async def test_link_spider_rejects_prefix_lookalike_domains(self):
-        spider = deep_module.LinkSpider("https://example.com")
+        spider = LinkSpider("https://example.com")
         page = FakePage(
             [
                 "https://example.com/a",
@@ -112,7 +115,7 @@ class TestDeepCrawler:
                 self.closed = True
 
         browser = Browser()
-        pool = deep_module.BrowserPool(browser, 2)
+        pool = BrowserPool(browser, 2)
 
         await pool.init()
         await pool.close()
@@ -136,7 +139,7 @@ class TestDeepCrawler:
                 return page
 
         browser = Browser()
-        pool = deep_module.BrowserPool(browser, 2)
+        pool = BrowserPool(browser, 2)
 
         with pytest.raises(RuntimeError, match="page creation failed"):
             await pool.init()
@@ -159,7 +162,7 @@ class TestDeepCrawler:
                 return FakePage()
 
         monkeypatch.setattr(sys.modules["onecrawler.browser"], "CLOSE_TIMEOUT", 0.01)
-        pool = deep_module.BrowserPool(Browser(), 1)
+        pool = BrowserPool(Browser(), 1)
 
         await asyncio.wait_for(pool.release(HangingPage()), 1)
 
@@ -181,7 +184,7 @@ class TestDeepCrawler:
                 return FakePage()
 
         browser = Browser()
-        pool = deep_module.BrowserPool(browser, 1)
+        pool = BrowserPool(browser, 1)
         await pool.init()
         page = await pool.acquire()
 
@@ -216,7 +219,7 @@ class TestDeepCrawler:
                 return ["https://example.com/a", "https://example.com/b"]
 
         runtime = deep_module.BFSRuntime(
-            scheduler=deep_module.BFScheduler("https://example.com"),
+            scheduler=BFScheduler("https://example.com"),
             pool=Pool(),
             spider=Spider(),
             base_prefix="https://example.com",
@@ -240,7 +243,7 @@ class TestDeepCrawler:
                 raise AssertionError("crawler should not parse pages")
 
         runtime = deep_module.BFSRuntime(
-            scheduler=deep_module.BFScheduler("https://example.com"),
+            scheduler=BFScheduler("https://example.com"),
             pool=Pool(),
             spider=Spider(),
             base_prefix="https://example.com",
@@ -259,7 +262,7 @@ class TestSeedRedirect:
     pytestmark = pytest.mark.asyncio
 
     async def test_spider_retarget_switches_origin(self):
-        spider = deep_module.LinkSpider("https://example.com")
+        spider = LinkSpider("https://example.com")
         page = FakePage(["https://www.example.com/a", "https://example.com/b"])
 
         assert await spider.parse(page) == ["https://example.com/b"]
@@ -283,9 +286,9 @@ class TestSeedRedirect:
                 return None
 
         runtime = deep_module.BFSRuntime(
-            scheduler=deep_module.BFScheduler("https://example.com"),
+            scheduler=BFScheduler("https://example.com"),
             pool=Pool(),
-            spider=deep_module.LinkSpider("https://example.com"),
+            spider=LinkSpider("https://example.com"),
             base_prefix="https://example.com",
             max_links=1,
             include_pattern=None,
@@ -314,9 +317,9 @@ class TestSeedRedirect:
                 return None
 
         runtime = deep_module.BFSRuntime(
-            scheduler=deep_module.BFScheduler("https://example.com"),
+            scheduler=BFScheduler("https://example.com"),
             pool=Pool(),
-            spider=deep_module.LinkSpider("https://example.com"),
+            spider=LinkSpider("https://example.com"),
             base_prefix="https://example.com",
             max_links=10,
             include_pattern=None,
@@ -343,9 +346,9 @@ class TestSeedRedirect:
                 return None
 
         runtime = deep_module.BFSRuntime(
-            scheduler=deep_module.BFScheduler("https://example.com"),
+            scheduler=BFScheduler("https://example.com"),
             pool=Pool(),
-            spider=deep_module.LinkSpider("https://example.com"),
+            spider=LinkSpider("https://example.com"),
             base_prefix="https://example.com",
             max_links=1,
             include_pattern=None,

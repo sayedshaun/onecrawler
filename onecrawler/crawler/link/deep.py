@@ -1,289 +1,60 @@
-import asyncio
 import logging
-from typing import AsyncGenerator, List, Optional, Set
-
-from ...browser import DEFAULT_TIMEOUT_MS
-from ...settings.browser import Browser
-from ...utils.progress import make_progress_bar
-from ..pool import BrowserPool, BrowserPoolExhausted
-from ..scheduler import BFScheduler
-from ..spider import LinkSpider, redirected_origin
-from .helper import act_human_after_parse, act_human_before_parse, wildcard_link_match
+from ..runtime import CrawlRuntime
+from .helper import act_human_after_parse, act_human_before_parse
 
 logger = logging.getLogger(__name__)
 
 
-class BFSRuntime:
-    """The runtime orchestrator for a BFS crawl.
+class BFSRuntime(CrawlRuntime):
+    """Collects a site's links, breadth first, without reading the pages."""
 
-    Attributes:
-        scheduler (BFScheduler): The URL scheduler.
-        pool (BrowserPool): The browser page pool.
-        spider (LinkSpider): The link discovery spider.
-        base_prefix (str): The domain prefix for the crawl.
-        max_links (int): Maximum number of links to discover.
-        include_pattern (Optional[list]): List of patterns for link inclusion.
-        exclude_pattern (Optional[list]): List of patterns for link exclusion.
-        human (bool): Whether to scroll and move the mouse like a person.
-        concurrency (int): Number of concurrent worker tasks.
-        streaming (bool): Whether to stream results via a queue.
-    """
+    PROGRESS = ("Link Extracting", "link")
 
-    def __init__(
-        self,
-        scheduler: BFScheduler,
-        pool: BrowserPool,
-        spider: LinkSpider,
-        base_prefix: str,
-        max_links: int,
-        include_pattern: Optional[List[str]] = None,
-        exclude_pattern: Optional[List[str]] = None,
-        human: bool = False,
-        concurrency: int = 5,
-        streaming: bool = False,
-        wait_until: Optional[str] = None,
-        timeout: Optional[int] = None,
-        show_progress: bool = True,
-    ):
-        self.scheduler = scheduler
-        self.pool = pool
-        self.spider = spider
-
-        self.base_prefix = base_prefix
-        self.max_links = max_links
-        self.include_pattern = include_pattern
-        self.exclude_pattern = exclude_pattern
-        self.human = human
-        self.concurrency = concurrency
-        self.wait_until = wait_until or Browser().wait_until
-        self.timeout = timeout or DEFAULT_TIMEOUT_MS
-        self.show_progress = show_progress
-
-        self.stop_event: asyncio.Event = asyncio.Event()
-        self.results: List[str] = []
-        self.results_set: Set[str] = set()
-        self.lock: asyncio.Lock = asyncio.Lock()
-
-        self._active_workers: int = 0
-        self._active_lock: asyncio.Lock = asyncio.Lock()
-        self.stream_queue: asyncio.Queue[str] = asyncio.Queue(maxsize=1000)
-        self.streaming: bool = streaming
-        self._fatal_error: Optional[BaseException] = None
-        self._origin_settled = False
-
-    def _settle_origin(self, final_url: str) -> None:
-        """Re-anchors the crawl on the origin the first page actually landed on.
-
-        A seed that redirects — an apex domain sent to its ``www`` host, say — would
-        otherwise leave every link on the landing page looking cross-origin, and every
-        include/exclude pattern unmatchable, since those are tested against
-        ``base_prefix``. The crawl would stop after that one page.
-        """
-        self._origin_settled = True
-        origin = redirected_origin(self.base_prefix, final_url)
-        if origin is None:
-            return
-
-        logger.info(
-            "%s redirected to %s; crawling that origin", self.base_prefix, origin
-        )
-        self.base_prefix = origin
-        self.spider.retarget(origin)
-
-    async def worker(self):
-        """A worker task that processes URLs and discovers new links.
-
-        Workers acquire pages, navigate to URLs, simulate human behavior, and enqueue
-        newly found links back into the scheduler.
-        """
-        while not self.stop_event.is_set():
-            url = await self.scheduler.next()
-
-            async with self._active_lock:
-                if url is None:
-                    if (
-                        self._active_workers == 0
-                        and not await self.scheduler.has_next()
-                    ):
-                        self.stop_event.set()
-                        return
-                else:
-                    self._active_workers += 1
-
-            if url is None:
-                await asyncio.sleep(0.05)
-                continue
-
-            try:
-                page = await self.pool.acquire()
-            except BrowserPoolExhausted as e:
-                logger.error(
-                    "Browser pool permanently exhausted; aborting crawl: %s", e
-                )
-                self._fatal_error = e
-                self.stop_event.set()
-                async with self._active_lock:
-                    self._active_workers -= 1
-                raise
-            except Exception as e:
-                logger.warning("Failed to acquire page for %s: %s", url, e)
-                async with self._active_lock:
-                    self._active_workers -= 1
-                continue
-
-            try:
-                try:
-                    await page.goto(
-                        url,
-                        wait_until=self.wait_until,
-                        timeout=self.timeout,
-                    )
-                except Exception as e:
-                    logger.warning("Failed to load %s: %s", url, e)
-                    continue
-
-                if page.url and page.url != url:
-                    await self.scheduler.mark_visited(page.url)
-
-                if not self._origin_settled:
-                    self._settle_origin(page.url)
-
-                if self.human:
-                    await act_human_before_parse(page)
-
-                links = await self.spider.parse(page)
-
-                if self.human:
-                    await act_human_after_parse(page)
-
-                for link in links:
-                    if self.stop_event.is_set():
-                        break
-
-                    if self.include_pattern:
-                        if not wildcard_link_match(
-                            link,
-                            self.base_prefix,
-                            self.include_pattern,
-                        ):
-                            continue
-
-                    if self.exclude_pattern:
-                        if wildcard_link_match(
-                            link,
-                            self.base_prefix,
-                            self.exclude_pattern,
-                        ):
-                            continue
-
-                    should_stream = False
-                    async with self.lock:
-                        if len(self.results_set) >= self.max_links:
-                            self.stop_event.set()
-                            break
-
-                        if link in self.results_set:
-                            continue
-
-                        self.results_set.add(link)
-
-                        if self.streaming:
-                            should_stream = True
-                        else:
-                            self.results.append(link)
-
-                        logger.debug(
-                            "Discovered %s/%s links; link=%s",
-                            len(self.results_set),
-                            self.max_links,
-                            link,
-                        )
-
-                        if len(self.results_set) >= self.max_links:
-                            self.stop_event.set()
-
-                    await self.scheduler.add(link)
-                    if should_stream:
-                        await self.stream_queue.put(link)
-
-                    if self.stop_event.is_set():
-                        break
-
-            except asyncio.CancelledError:
-                raise
-            except Exception as e:
-                logger.warning(
-                    "Worker error processing %s: [%s] %s", url, type(e).__name__, e
-                )
-            finally:
-                await self.pool.release(page)
-                async with self._active_lock:
-                    self._active_workers -= 1
-
-    async def run(self) -> List[str]:
-        """Starts the workers and waits for discovery completion.
-
-        Returns:
-            List[str]: A list of all discovered absolute URLs.
-        """
-        if self.max_links <= 0:
-            return []
-
-        tasks = [asyncio.create_task(self.worker()) for _ in range(self.concurrency)]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        for result in results:
-            if isinstance(result, Exception):
-                logger.warning(
-                    "Worker task failed: [%s] %s", type(result).__name__, result
-                )
-
-        if self._fatal_error is not None:
-            raise self._fatal_error
-
-        return self.results
-
-    async def stream(self) -> AsyncGenerator[str, None]:
-        if self.max_links <= 0:
-            return
-
-        tasks = [asyncio.create_task(self.worker()) for _ in range(self.concurrency)]
-
-        pbar = make_progress_bar(
-            total=self.max_links,
-            desc="Link Extracting",
-            unit="link",
-            show_progress=self.show_progress,
-        )
-
+    async def _process_url(self, url: str, page) -> None:
         try:
-            while True:
-                try:
-                    item = await asyncio.wait_for(
-                        self.stream_queue.get(),
-                        timeout=0.5,
-                    )
-                    pbar.update(1)
-                    yield item
+            await page.goto(url, wait_until=self.wait_until, timeout=self.timeout)
+        except Exception as e:
+            logger.warning("Failed to load %s: %s", url, e)
+            return
 
-                except asyncio.TimeoutError:
-                    if all(t.done() for t in tasks) and self.stream_queue.empty():
-                        break
+        if page.url and page.url != url:
+            await self.scheduler.mark_visited(page.url)
+        if not self._origin_settled:
+            self._settle_origin(page.url)
 
-        finally:
-            self.stop_event.set()
-            for t in tasks:
-                if not t.done():
-                    t.cancel()
+        if self.human:
+            await act_human_before_parse(page)
+        links = await self.spider.parse(page)
+        if self.human:
+            await act_human_after_parse(page)
 
-            results = await asyncio.gather(*tasks, return_exceptions=True)
-            for result in results:
-                if isinstance(result, Exception) and not isinstance(
-                    result, asyncio.CancelledError
-                ):
-                    logger.warning(
-                        "Worker task failed: [%s] %s", type(result).__name__, result
-                    )
-            pbar.close()
+        for link in links:
+            if self.stop_event.is_set():
+                break
+            if self._link_allowed(link):
+                await self._record(link)
 
-            if self._fatal_error is not None:
-                raise self._fatal_error
+    async def _record(self, link: str) -> None:
+        """Keeps a new ``link``, until ``max_links``, and crawls on from it."""
+
+        async with self.lock:
+            if len(self.results_set) >= self.max_links:
+                self.stop_event.set()
+                return
+            if link in self.results_set:
+                return
+            self.results_set.add(link)
+            if not self.streaming:
+                self.results.append(link)
+            logger.debug(
+                "Discovered %s/%s links; link=%s",
+                len(self.results_set),
+                self.max_links,
+                link,
+            )
+            if len(self.results_set) >= self.max_links:
+                self.stop_event.set()
+
+        await self.scheduler.add(link)
+        if self.streaming:
+            await self.stream_queue.put(link)
