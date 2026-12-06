@@ -3,7 +3,7 @@
 import asyncio
 import os
 import sys
-from typing import Awaitable
+from collections.abc import Awaitable
 
 import typer
 from playwright.async_api import Error as PlaywrightError

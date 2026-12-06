@@ -1,7 +1,7 @@
 import math
 import re
 from collections import Counter
-from typing import Callable, Sequence
+from collections.abc import Callable, Sequence
 
 from .base import CONTENT_TEXT_FIELDS, resolve_field
 

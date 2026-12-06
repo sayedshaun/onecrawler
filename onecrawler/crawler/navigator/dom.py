@@ -12,7 +12,7 @@ follows them, such as the pager under a long list.
 """
 
 import re
-from typing import Iterable, List
+from collections.abc import Iterable
 from urllib.parse import urldefrag, urljoin, urlparse
 
 import lxml.html
@@ -276,7 +276,7 @@ def _heading_in(element):
     return next((h for h in element.iter(*_HEADINGS) if text_of(h)), None)
 
 
-def link_urls(found: list, base: str) -> List[str]:
+def link_urls(found: list, base: str) -> list[str]:
     """The absolute http(s) URLs of what ``find`` returned, in page order, once each.
 
     A match may be a link, an href, or an element holding a link (a story card), as the

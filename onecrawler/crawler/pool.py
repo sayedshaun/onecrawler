@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from typing import Optional, Set
+from typing import Optional
 
 from playwright.async_api import Page
 
@@ -59,7 +59,7 @@ class BrowserPool:
         self.replenish_budget = replenish_budget
         self.pages: asyncio.Queue = asyncio.Queue(maxsize=size)
         self._closed = False
-        self._replenish_tasks: Set[asyncio.Task] = set()
+        self._replenish_tasks: set[asyncio.Task] = set()
         self._lost_slots = 0
         self._exhausted_event = asyncio.Event()
         self._last_error: Optional[Exception] = None

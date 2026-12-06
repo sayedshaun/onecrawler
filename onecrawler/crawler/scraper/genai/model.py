@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import re
-from typing import Any, Optional, Type
+from typing import Any, Optional
 
 from deepharness import Anthropic, Gemini, Ollama, OpenAI
 from deepharness.providers import LLM
@@ -43,7 +43,7 @@ def _json_text(content: str) -> str:
     return content[start : end + 1] if 0 <= start < end else content
 
 
-def _reply_schema(schema: Type[BaseModel]) -> dict:
+def _reply_schema(schema: type[BaseModel]) -> dict:
     """The JSON schema a reply must follow, without the class name as its title: a model
     told ``"title": "Article"`` often nests its answer under ``"article"``."""
     reply = schema.model_json_schema()
@@ -51,7 +51,7 @@ def _reply_schema(schema: Type[BaseModel]) -> dict:
     return reply
 
 
-def _validate(schema: Type[BaseModel], text: str) -> BaseModel:
+def _validate(schema: type[BaseModel], text: str) -> BaseModel:
     """``text`` as an instance of ``schema``, read from inside a single key the model
     wrapped it in, such as ``{"article": {...}}``, when it does not fit as it is."""
     try:
@@ -74,7 +74,7 @@ class ModelManager:
 
     def __init__(
         self,
-        schema: Optional[Type[BaseModel]],
+        schema: Optional[type[BaseModel]],
         model_provider: str,
         model_name: str,
         api_key: Optional[str] = None,
@@ -95,7 +95,7 @@ class ModelManager:
 
     @classmethod
     def from_llm(
-        cls, llm: LLMSettings, schema: Optional[Type[BaseModel]] = None
+        cls, llm: LLMSettings, schema: Optional[type[BaseModel]] = None
     ) -> "ModelManager":
         """The model ``llm`` names, asked for replies that fit ``schema``."""
         return cls(
@@ -168,7 +168,7 @@ class ModelManager:
     async def generate(
         self,
         prompt: str,
-        schema: Optional[Type[BaseModel]] = None,
+        schema: Optional[type[BaseModel]] = None,
         system: Optional[str] = None,
     ) -> Any:
         """The model's reply to ``prompt``: an instance of ``schema``, or its text when

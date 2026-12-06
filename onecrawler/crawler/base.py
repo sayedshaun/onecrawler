@@ -1,6 +1,6 @@
 import logging
 from abc import ABC
-from typing import Any, Optional, Type
+from typing import Any, Optional
 
 
 class BaseEngine(ABC):
@@ -36,7 +36,7 @@ class BaseEngine(ABC):
 
     async def __aexit__(
         self,
-        exc_type: Optional[Type[BaseException]],
+        exc_type: Optional[type[BaseException]],
         exc: Optional[BaseException],
         tb: Any,
     ):

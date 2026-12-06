@@ -1,5 +1,5 @@
 import logging
-from typing import List, Optional
+from typing import Optional
 from urllib.parse import urlparse
 
 from ...browser import close_quietly
@@ -11,10 +11,10 @@ logger = logging.getLogger(__name__)
 async def extract_url_from_current_page(
     url: str,
     browser,
-    include_link_patterns: Optional[List[str]] = None,
-    exclude_link_patterns: Optional[List[str]] = None,
+    include_link_patterns: Optional[list[str]] = None,
+    exclude_link_patterns: Optional[list[str]] = None,
     max_links: Optional[int] = None,
-) -> List[str]:
+) -> list[str]:
     """Extracts internal links from a single page.
 
     Navigates to the specified URL using a browser, extracts all anchor tags,
@@ -25,12 +25,12 @@ async def extract_url_from_current_page(
     Args:
         url (str): The URL of the page to parse.
         browser (GoogleChrome): The browser instance to use.
-        include_link_patterns (Optional[List[str]]): Glob patterns for path filtering.
-        exclude_link_patterns (Optional[List[str]]): Glob patterns for path filtering.
+        include_link_patterns (Optional[list[str]]): Glob patterns for path filtering.
+        exclude_link_patterns (Optional[list[str]]): Glob patterns for path filtering.
         max_links (Optional[int]): Maximum number of links to extract.
 
     Returns:
-        List[str]: A list of absolute internal URLs found on the page.
+        list[str]: A list of absolute internal URLs found on the page.
     """
     logger.info(f"Starting shallow link extraction from {url}")
 

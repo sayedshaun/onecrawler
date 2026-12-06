@@ -3,7 +3,8 @@
 import asyncio
 import contextlib
 import logging
-from typing import AsyncGenerator, List, Optional
+from typing import Optional
+from collections.abc import AsyncGenerator
 
 from ..browser import DEFAULT_TIMEOUT_MS
 from ..settings.browser import Browser
@@ -34,8 +35,8 @@ class CrawlRuntime:
         spider: LinkSpider,
         base_prefix: str,
         max_links: int,
-        include_pattern: Optional[List[str]] = None,
-        exclude_pattern: Optional[List[str]] = None,
+        include_pattern: Optional[list[str]] = None,
+        exclude_pattern: Optional[list[str]] = None,
         human: bool = False,
         concurrency: int = 5,
         streaming: bool = False,

@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Optional
 from urllib.parse import unquote, urlsplit
 
 
@@ -42,7 +42,7 @@ class Proxy:
             password=unquote(parts.password) if parts.password else None,
         )
 
-    def as_playwright(self) -> Dict[str, str]:
+    def as_playwright(self) -> dict[str, str]:
         """The proxy as Playwright's ``proxy`` argument takes it."""
         proxy = {"server": self.server}
         if self.username:
@@ -51,6 +51,6 @@ class Proxy:
             proxy["password"] = self.password
         return proxy
 
-    def as_requests_proxies(self) -> Dict[str, str]:
+    def as_requests_proxies(self) -> dict[str, str]:
         """The proxy as an HTTP client's ``proxies`` mapping takes it."""
         return {"http": self.url, "https": self.url}

@@ -1,7 +1,8 @@
 import logging
 import sys
 from dataclasses import replace
-from typing import AsyncGenerator, Callable, Dict, List, Literal, Optional, Tuple
+from typing import Literal, Optional
+from collections.abc import AsyncGenerator, Callable
 from urllib.parse import urlparse
 
 from ..browser import close_quietly
@@ -63,15 +64,15 @@ class CrawlerRuntime(CrawlRuntime):
         base_prefix: str,
         max_links: int,
         reader: Optional[PageReader] = None,
-        include_pattern: Optional[List[str]] = None,
-        exclude_pattern: Optional[List[str]] = None,
+        include_pattern: Optional[list[str]] = None,
+        exclude_pattern: Optional[list[str]] = None,
         human: bool = False,
         concurrency: int = 5,
         streaming: bool = False,
         content_filter: Optional[Callable[[dict], bool]] = None,
         keep_html: bool = False,
         navigator: Optional[Navigator] = None,
-        listing_pages: Optional[Tuple[int, int]] = None,
+        listing_pages: Optional[tuple[int, int]] = None,
         wait_until: Optional[str] = None,
         timeout: Optional[int] = None,
         settle: float = 0,
@@ -434,7 +435,7 @@ class Crawler(ReadingEngine):
 
     def __init__(self, settings: Settings):
         super().__init__(settings)
-        self._planners: Dict[int, Tuple[LLM, ModelManager]] = {}
+        self._planners: dict[int, tuple[LLM, ModelManager]] = {}
 
     async def close(self):
         """Closes the navigator's LLM clients, then the reader and the browser."""
@@ -449,11 +450,11 @@ class Crawler(ReadingEngine):
         *,
         max_pages: Optional[int] = DEFAULT_MAX_PAGES,
         follow: Literal["site", "page"] = "site",
-        include_urls: Optional[List[str]] = None,
-        exclude_urls: Optional[List[str]] = None,
+        include_urls: Optional[list[str]] = None,
+        exclude_urls: Optional[list[str]] = None,
         navigator: Optional[NavigatorSettings] = None,
         filters: Optional[Callable[[dict], bool]] = None,
-    ) -> List[dict]:
+    ) -> list[dict]:
         """Crawls from ``url`` and returns every result.
 
         Args:
@@ -489,8 +490,8 @@ class Crawler(ReadingEngine):
         *,
         max_pages: Optional[int] = DEFAULT_MAX_PAGES,
         follow: Literal["site", "page"] = "site",
-        include_urls: Optional[List[str]] = None,
-        exclude_urls: Optional[List[str]] = None,
+        include_urls: Optional[list[str]] = None,
+        exclude_urls: Optional[list[str]] = None,
         navigator: Optional[NavigatorSettings] = None,
         filters: Optional[Callable[[dict], bool]] = None,
     ) -> AsyncGenerator[dict, None]:
@@ -519,12 +520,12 @@ class Crawler(ReadingEngine):
         url: str,
         max_pages: Optional[int],
         follow: str,
-        include_urls: Optional[List[str]],
-        exclude_urls: Optional[List[str]],
+        include_urls: Optional[list[str]],
+        exclude_urls: Optional[list[str]],
         navigator: Optional[NavigatorSettings],
         filters: Optional[Callable[[dict], bool]],
         streaming: bool = False,
-    ) -> Tuple[CrawlerRuntime, BrowserPool]:
+    ) -> tuple[CrawlerRuntime, BrowserPool]:
         """Builds the runtime, checking the scope again after reading the goal, since
         pages the goal names change the cap."""
         check_scope(max_pages, follow, navigator, include_urls, exclude_urls)

@@ -10,7 +10,8 @@ import logging
 import re
 import zlib
 from datetime import date
-from typing import Callable, List, Optional, Tuple
+from typing import Optional
+from collections.abc import Callable
 from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
@@ -206,14 +207,14 @@ class RobotsParser:
         self._parser_cache: dict[str, Optional[RobotFileParser]] = {}
         self._fetch_locks: dict[str, asyncio.Lock] = {}
 
-    async def fetch_sitemaps(self, base_url: str) -> List[str]:
+    async def fetch_sitemaps(self, base_url: str) -> list[str]:
         """Extracts Sitemap: directives from robots.txt.
 
         Args:
             base_url (str): The base site URL.
 
         Returns:
-            List[str]: A list of sitemap URLs found in robots.txt.
+            list[str]: A list of sitemap URLs found in robots.txt.
         """
         robots_url = urljoin(base_url, "/robots.txt")
         text = await self.client.get_text(robots_url)
@@ -279,17 +280,17 @@ class SitemapParser:
 
     async def parse_all(
         self,
-        sitemap_urls: List[str],
+        sitemap_urls: list[str],
         target_count: Optional[int] = None,
         on_records: Optional[Callable[[int], None]] = None,
-    ) -> Tuple[List[URLRecord], List[str]]:
+    ) -> tuple[list[URLRecord], list[str]]:
         """Iteratively parses sitemaps, following nested index links.
 
         The target is checked as each fetch completes, not per batch, because one index
         can fan out to thousands of sibling sitemaps.
 
         Args:
-            sitemap_urls (List[str]): Initial sitemap URLs to parse.
+            sitemap_urls (list[str]): Initial sitemap URLs to parse.
             target_count (Optional[int]): If set, stop traversing once at least
                 this many records have been collected, instead of following
                 every nested sitemap index to exhaustion. Callers are
@@ -301,7 +302,7 @@ class SitemapParser:
                 e.g. to drive a progress bar.
 
         Returns:
-            Tuple[List[URLRecord], List[str]]: A tuple containing all discovered
+            tuple[list[URLRecord], list[str]]: A tuple containing all discovered
                 URL records and the list of sitemaps traversed.
         """
         all_records: list[URLRecord] = []
@@ -357,7 +358,7 @@ class SitemapParser:
 
         return all_records, all_sitemaps
 
-    async def _parse_one(self, url: str) -> Tuple[List[URLRecord], List[str]]:
+    async def _parse_one(self, url: str) -> tuple[list[URLRecord], list[str]]:
         """Parses a single sitemap URL."""
         if url in self._visited_sitemaps:
             return [], []
@@ -378,7 +379,7 @@ class SitemapParser:
         )
         return records, children
 
-    def _parse_xml(self, data: bytes, source: str) -> Tuple[List[URLRecord], List[str]]:
+    def _parse_xml(self, data: bytes, source: str) -> tuple[list[URLRecord], list[str]]:
         """Parses XML data into URL records and child sitemap links."""
         records: list[URLRecord] = []
         child_sitemaps: list[str] = []
@@ -446,7 +447,7 @@ class SitemapParser:
         return None
 
     @staticmethod
-    def _regex_extract(data: bytes, source: str) -> List[URLRecord]:
+    def _regex_extract(data: bytes, source: str) -> list[URLRecord]:
         """Fallback URL extraction using regular expressions."""
         text = data.decode("utf-8", errors="replace")
         urls = re.findall(r'<loc>\s*(https?://[^\s<>"]+)\s*</loc>', text)
@@ -481,7 +482,7 @@ class HTMLCrawler:
 
     async def crawl(
         self, base_url: str, on_record: Optional[Callable[[], None]] = None
-    ) -> List[URLRecord]:
+    ) -> list[URLRecord]:
         """Crawls a site starting from base_url to find internal links.
 
         Args:
@@ -490,7 +491,7 @@ class HTMLCrawler:
                 successfully crawled, e.g. to drive a progress bar.
 
         Returns:
-            List[URLRecord]: A list of discovered internal URLs.
+            list[URLRecord]: A list of discovered internal URLs.
         """
         records: list[URLRecord] = []
         queue = asyncio.Queue()
@@ -522,7 +523,7 @@ class HTMLCrawler:
         return records
 
     @staticmethod
-    def _extract_links(html: str, page_url: str, base_url: str) -> List[str]:
+    def _extract_links(html: str, page_url: str, base_url: str) -> list[str]:
         """Extracts all same-origin href links from HTML."""
         links = []
         for match in re.finditer(r'href=["\']([^"\'#\s]+)', html, re.I):
@@ -607,11 +608,11 @@ class SiteMap:
         url: str,
         *,
         max_urls: int = DEFAULT_MAX_URLS,
-        include_urls: Optional[List[str]] = None,
+        include_urls: Optional[list[str]] = None,
         start_date: Optional[date] = None,
         end_date: Optional[date] = None,
         strict_dates: bool = False,
-    ) -> List[str]:
+    ) -> list[str]:
         """Finds the site's URLs.
 
         Without a date or include filter, sitemap parsing stops at three times

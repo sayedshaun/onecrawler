@@ -8,7 +8,8 @@ import logging
 import time
 from collections import deque
 from contextlib import contextmanager
-from typing import Any, Iterator, Optional
+from typing import Any, Optional
+from collections.abc import Iterator
 from urllib.parse import urlparse
 
 from rich.console import Console, Group

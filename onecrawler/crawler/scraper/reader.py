@@ -8,7 +8,7 @@ missing key: a key that does not apply is None, and a page that failed says why 
 
 import asyncio
 import logging
-from typing import Any, List, Optional, Tuple
+from typing import Any, Optional
 
 import html_to_markdown as htm
 import trafilatura
@@ -119,7 +119,7 @@ class PageReader:
                 logger.debug("No usable answer; asking again (%d)", attempt + 1)
         return None
 
-    def _text(self, html: str) -> Tuple[str, Optional[str]]:
+    def _text(self, html: str) -> tuple[str, Optional[str]]:
         if self.settings.content == "article":
             article = self._article(html)
             if article:
@@ -155,7 +155,7 @@ def _metadata(html: str) -> dict:
     return {"title": found.title, "author": found.author, "date": found.date}
 
 
-def _xpaths(selectors: List[str]) -> List[str]:
+def _xpaths(selectors: list[str]) -> list[str]:
     """CSS selectors as XPath, the form trafilatura prunes by.
 
     Raises:

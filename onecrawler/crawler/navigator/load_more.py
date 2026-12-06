@@ -11,7 +11,8 @@ import asyncio
 import contextlib
 import logging
 from dataclasses import dataclass, field
-from typing import Awaitable, Callable, List, Optional
+from typing import Optional
+from collections.abc import Awaitable, Callable
 from urllib.parse import urldefrag
 
 from .dom import attempts
@@ -31,8 +32,8 @@ class Clicks:
     those the n-th click added: page n + 1 of the list.
     """
 
-    items: List[str]
-    batches: List[List[str]] = field(default_factory=list)
+    items: list[str]
+    batches: list[list[str]] = field(default_factory=list)
     clicks: int = 0
     left_page: str = ""
     added_nothing: bool = False
@@ -42,10 +43,10 @@ async def load_more(
     page,
     url: str,
     xpath: str,
-    read_items: Callable[[str], List[str]],
+    read_items: Callable[[str], list[str]],
     max_clicks: int,
     wanted: int,
-    count: Optional[Callable[[List[str]], Awaitable[int]]] = None,
+    count: Optional[Callable[[list[str]], Awaitable[int]]] = None,
     stop: Optional[asyncio.Event] = None,
 ) -> Clicks:
     """Clicks ``xpath`` until ``wanted`` items count, a click adds none, or
@@ -88,7 +89,7 @@ async def load_more(
     return result
 
 
-async def _scroll_for_more(page, read_items, seen: set) -> List[str]:
+async def _scroll_for_more(page, read_items, seen: set) -> list[str]:
     """New item links that scrolling to the bottom brings, trying ``SCROLLS`` times."""
     for _ in range(SCROLLS):
         with contextlib.suppress(Exception):
@@ -100,11 +101,11 @@ async def _scroll_for_more(page, read_items, seen: set) -> List[str]:
     return []
 
 
-def _new(found: List[str], seen: set) -> List[str]:
+def _new(found: list[str], seen: set) -> list[str]:
     return [u for u in dict.fromkeys(found) if u not in seen]
 
 
-async def counted(items: List[str], count) -> int:
+async def counted(items: list[str], count) -> int:
     """How many of ``items`` count: by ``count``, or all of them."""
     return len(items) if count is None else await count(items)
 

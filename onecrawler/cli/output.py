@@ -3,7 +3,7 @@
 import json
 import sys
 from pathlib import Path
-from typing import Any, List, Optional, TextIO
+from typing import Any, Optional, TextIO
 
 
 class Sink:
@@ -23,7 +23,7 @@ class Sink:
         self._stream = stream
         self._as_array = as_array
         self._owns_stream = owns_stream
-        self._collected: List[Any] = []
+        self._collected: list[Any] = []
         self.count = 0
 
     @classmethod

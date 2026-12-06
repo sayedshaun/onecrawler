@@ -17,7 +17,8 @@ import logging
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional, Set, Type
+from typing import Optional
+from collections.abc import Callable
 from urllib.parse import urlparse
 
 from pydantic import BaseModel
@@ -63,10 +64,10 @@ class Visit:
     """
 
     kind: str
-    items: List[str] = field(default_factory=list)
-    pages: List[str] = field(default_factory=list)
-    next_page: List[str] = field(default_factory=list)
-    batches: List[List[str]] = field(default_factory=list)
+    items: list[str] = field(default_factory=list)
+    pages: list[str] = field(default_factory=list)
+    next_page: list[str] = field(default_factory=list)
+    batches: list[list[str]] = field(default_factory=list)
 
 
 class Navigator:
@@ -219,7 +220,7 @@ class Navigator:
 
     async def _check(
         self, page, url: str, plan: NavigationPlan, same_site: SameSite
-    ) -> List[str]:
+    ) -> list[str]:
         found = read_links(plan, await page.content(), url, same_site)
         issues = problems(plan, found)
         if not issues and plan.load_more:
@@ -300,7 +301,7 @@ class Navigator:
 
     async def _about_topic(
         self, page, plan: NavigationPlan, url: str, same_site: SameSite, items
-    ) -> Set[str]:
+    ) -> set[str]:
         """The ``items`` about the topic, judged by the headlines the page shows."""
         headlines = {
             link: text
@@ -315,7 +316,7 @@ class Navigator:
     async def _ask(
         self,
         prompt: str,
-        schema: Type[BaseModel] = NavigationPlan,
+        schema: type[BaseModel] = NavigationPlan,
         system: str = SYSTEM_PROMPT,
     ) -> Optional[BaseModel]:
         """Asks the model, once more when a busy or unreachable server gave no
@@ -341,7 +342,7 @@ class Navigator:
 
 async def _check_load_more(
     page, url: str, plan: NavigationPlan, same_site: SameSite, found: PageLinks
-) -> List[str]:
+) -> list[str]:
     """Clicks "load more" once, then reloads the page, as page numbers count from page
     1."""
     clicked = await load_more(

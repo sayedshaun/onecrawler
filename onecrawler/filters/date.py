@@ -1,5 +1,6 @@
 import datetime
-from typing import Callable, Optional, Sequence
+from typing import Optional
+from collections.abc import Callable, Sequence
 
 from .base import CONTENT_DATE_FIELDS, resolve_field
 

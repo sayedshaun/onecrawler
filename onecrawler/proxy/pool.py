@@ -1,6 +1,7 @@
 import logging
 import time
-from typing import Callable, Dict, List, Optional
+from typing import Optional
+from collections.abc import Callable
 
 from .proxy import Proxy
 
@@ -18,12 +19,12 @@ class ProxyPool:
     otherwise fail every page it is given for the whole crawl.
 
     Attributes:
-        proxies (List[Proxy]): The proxies in the pool.
+        proxies (list[Proxy]): The proxies in the pool.
     """
 
     def __init__(
         self,
-        proxies: Optional[List[Proxy]] = None,
+        proxies: Optional[list[Proxy]] = None,
         max_failures: int = MAX_FAILURES,
         bench_seconds: float = BENCH_SECONDS,
         clock: Callable[[], float] = time.monotonic,
@@ -31,7 +32,7 @@ class ProxyPool:
         """Initializes the ProxyPool.
 
         Args:
-            proxies (Optional[List[Proxy]]): The proxies, used in turn.
+            proxies (Optional[list[Proxy]]): The proxies, used in turn.
             max_failures (int): Failures in a row that bench a proxy.
             bench_seconds (float): How long a benched proxy is left out.
             clock (Callable[[], float]): Monotonic seconds; replaced in tests.
@@ -41,12 +42,12 @@ class ProxyPool:
         self.bench_seconds = bench_seconds
         self._clock = clock
         self._turn = 0
-        self._failures: Dict[int, int] = {}
-        self._benched_until: Dict[int, float] = {}
+        self._failures: dict[int, int] = {}
+        self._benched_until: dict[int, float] = {}
         self._warned_all_benched = False
 
     @classmethod
-    def from_urls(cls, urls: Optional[List[str]]) -> "ProxyPool":
+    def from_urls(cls, urls: Optional[list[str]]) -> "ProxyPool":
         """A pool of the proxies at ``urls``, such as ``Settings.proxies``."""
         return cls([Proxy.from_url(url) for url in urls or []])
 

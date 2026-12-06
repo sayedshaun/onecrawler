@@ -7,7 +7,6 @@ import asyncio
 import logging
 import random
 from fnmatch import fnmatchcase
-from typing import List
 from urllib.parse import urlparse
 
 from playwright.async_api import Page
@@ -74,7 +73,7 @@ async def human_mouse_move(page: Page) -> None:
 
 
 def wildcard_link_match(
-    link: str, base_prefix: str, include_pattern: List[str]
+    link: str, base_prefix: str, include_pattern: list[str]
 ) -> bool:
     """Return True if *link* belongs to the site and matches the section filter.
 

@@ -1,6 +1,6 @@
 import asyncio
 from collections import deque
-from typing import Optional, Set
+from typing import Optional
 
 
 class BFScheduler:
@@ -12,8 +12,8 @@ class BFScheduler:
     Attributes:
         queue (deque): The main queue of URLs to visit.
         priority (deque): A high-priority queue for URLs.
-        visited (Set[str]): Set of URLs that have already been processed.
-        in_queue (Set[str]): Set of URLs currently in one of the queues.
+        visited (set[str]): Set of URLs that have already been processed.
+        in_queue (set[str]): Set of URLs currently in one of the queues.
         max_queue_size (int): Maximum allowed size for the queue.
     """
 
@@ -21,8 +21,8 @@ class BFScheduler:
         self.queue: deque[str] = deque([base_url])
         self.priority: deque[str] = deque()
 
-        self.visited: Set[str] = set()
-        self.in_queue: Set[str] = {base_url}
+        self.visited: set[str] = set()
+        self.in_queue: set[str] = {base_url}
 
         self.max_queue_size: int = max_queue_size
         self.lock: asyncio.Lock = asyncio.Lock()

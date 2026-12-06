@@ -6,7 +6,7 @@ import json
 from contextlib import aclosing
 from enum import Enum
 from pathlib import Path
-from typing import Annotated, Optional, Type
+from typing import Annotated, Optional
 
 import typer
 from pydantic import BaseModel
@@ -182,7 +182,7 @@ def extract(
     run(go())
 
 
-def load_schema(spec: str) -> Type[BaseModel]:
+def load_schema(spec: str) -> type[BaseModel]:
     """Imports the pydantic model ``spec`` names, as ``FILE.py:CLASS`` or
     ``MODULE:CLASS``.
 

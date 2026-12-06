@@ -6,7 +6,8 @@ asked about twice.
 """
 
 import logging
-from typing import Awaitable, Callable, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Optional
+from collections.abc import Awaitable, Callable, Iterable
 from urllib.parse import urlparse
 
 from pydantic import BaseModel
@@ -36,10 +37,10 @@ Items:
 class TopicReply(BaseModel):
     """The numbers of the items the model says are about the topic."""
 
-    about: List[int]
+    about: list[int]
 
 
-def topic_prompt(topic: str, items: List[Tuple[str, str]]) -> str:
+def topic_prompt(topic: str, items: list[tuple[str, str]]) -> str:
     """The prompt asking which of ``items``, as (URL, headline), are about ``topic``;
     items are numbered from 1."""
     lines = [
@@ -49,13 +50,13 @@ def topic_prompt(topic: str, items: List[Tuple[str, str]]) -> str:
     return PROMPT.format(topic=topic, items="\n".join(lines))
 
 
-def chosen(reply: TopicReply, count: int) -> Set[int]:
+def chosen(reply: TopicReply, count: int) -> set[int]:
     """The 0-based places of the items ``reply`` names, leaving out numbers no item
     has."""
     return {number - 1 for number in reply.about if 1 <= number <= count}
 
 
-def batches(items: List[Tuple[str, str]]) -> Iterable[List[Tuple[str, str]]]:
+def batches(items: list[tuple[str, str]]) -> Iterable[list[tuple[str, str]]]:
     """``items`` in groups of at most ``BATCH``."""
     for start in range(0, len(items), BATCH):
         yield items[start : start + BATCH]
@@ -73,9 +74,9 @@ class TopicChooser:
     def __init__(self, topic: str, ask: Ask):
         self.topic = topic
         self._ask = ask
-        self._judged: Dict[str, bool] = {}
+        self._judged: dict[str, bool] = {}
 
-    async def about(self, items: List[Tuple[str, str]], where: str) -> Set[str]:
+    async def about(self, items: list[tuple[str, str]], where: str) -> set[str]:
         """The URLs of ``items``, as (URL, headline), that are about the topic.
 
         Items the model could not be asked about are left out this time, and asked about

@@ -1,5 +1,6 @@
 import asyncio
-from typing import AsyncGenerator, List, Literal, Optional, Union
+from typing import Literal, Optional, Union
+from collections.abc import AsyncGenerator
 from urllib.parse import urlparse
 
 from ..browser import GoogleChrome, close_quietly
@@ -18,7 +19,7 @@ from .scraper.genai.calls import LLMConfigurationError
 from .scraper.reader import PageReader, failed_result
 from .spider import LinkSpider
 
-Urls = Union[str, List[str]]
+Urls = Union[str, list[str]]
 
 
 def start_browser(settings: Settings) -> GoogleChrome:
@@ -104,7 +105,7 @@ class Scraper(ReadingEngine):
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def run(self, urls: Urls) -> List[dict]:
+    async def run(self, urls: Urls) -> list[dict]:
         """Reads every page; results come back in the order of ``urls``.
 
         Args:
@@ -201,9 +202,9 @@ class LinkExtractor(BaseEngine):
         *,
         max_pages: Optional[int] = DEFAULT_MAX_PAGES,
         follow: Literal["site", "page"] = "site",
-        include_urls: Optional[List[str]] = None,
-        exclude_urls: Optional[List[str]] = None,
-    ) -> List[str]:
+        include_urls: Optional[list[str]] = None,
+        exclude_urls: Optional[list[str]] = None,
+    ) -> list[str]:
         """Finds the links of ``url``'s site.
 
         Args:
@@ -245,8 +246,8 @@ class LinkExtractor(BaseEngine):
         url: str,
         *,
         max_pages: Optional[int] = DEFAULT_MAX_PAGES,
-        include_urls: Optional[List[str]] = None,
-        exclude_urls: Optional[List[str]] = None,
+        include_urls: Optional[list[str]] = None,
+        exclude_urls: Optional[list[str]] = None,
     ) -> AsyncGenerator[str, None]:
         """Yields the links of ``url``'s site as they are found, following links across
         the site; arguments as ``run``."""

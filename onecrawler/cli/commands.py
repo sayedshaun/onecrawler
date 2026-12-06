@@ -8,7 +8,8 @@ import sys
 from contextlib import aclosing
 from enum import Enum
 from pathlib import Path
-from typing import Annotated, AsyncIterator, Callable, List, Optional, Tuple
+from typing import Annotated, Optional
+from collections.abc import AsyncIterator, Callable
 from urllib.parse import urlparse
 
 import typer
@@ -62,7 +63,7 @@ def _http_url(value: str) -> str:
     return value
 
 
-def _http_urls(values: List[str]) -> List[str]:
+def _http_urls(values: list[str]) -> list[str]:
     return [_http_url(value) for value in values]
 
 
@@ -117,7 +118,7 @@ FollowLinks = Annotated[
     ),
 ]
 Include = Annotated[
-    Optional[List[str]],
+    Optional[list[str]],
     typer.Option(
         "--include",
         "-i",
@@ -127,7 +128,7 @@ Include = Annotated[
     ),
 ]
 Exclude = Annotated[
-    Optional[List[str]],
+    Optional[list[str]],
     typer.Option(
         "--exclude",
         "-e",
@@ -146,7 +147,7 @@ PageContent = Annotated[
     ),
 ]
 ExcludeSelector = Annotated[
-    Optional[List[str]],
+    Optional[list[str]],
     typer.Option(
         "--exclude-selector",
         metavar="CSS",
@@ -274,7 +275,7 @@ LoadMore = Annotated[
 ]
 
 
-def _page_range(value: Optional[str]) -> Optional[Tuple[int, int]]:
+def _page_range(value: Optional[str]) -> Optional[tuple[int, int]]:
     if value is None:
         return None
     first, _, last = value.partition("-")
@@ -611,7 +612,7 @@ def sitemap(
 @app.command()
 def scrape(
     urls: Annotated[
-        List[str],
+        list[str],
         typer.Argument(
             callback=_http_urls, help="One or more page URLs.", show_default=False
         ),

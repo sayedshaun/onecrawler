@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Optional
 
 from .llm import LLM
 
@@ -22,7 +22,7 @@ class Navigator:
             ``"pages 5 to 20 of the list"``. A date range keeps only pages
             published within it, as ``filters.by_date`` would; ``pages``, when
             given too, wins over the pages the goal names.
-        pages (Optional[Tuple[int, int]]): Keep only the items on these pages of the
+        pages (Optional[tuple[int, int]]): Keep only the items on these pages of the
             start list, first and last included: ``(10, 15)``. Pages are counted
             along the next-page link and "load more" clicks. The crawl then stops at
             the last page, so ``max_pages`` sets no cap unless given.
@@ -31,7 +31,7 @@ class Navigator:
 
     llm: LLM
     goal: Optional[str] = None
-    pages: Optional[Tuple[int, int]] = None
+    pages: Optional[tuple[int, int]] = None
     max_load_more: int = 20
 
     def __post_init__(self):

@@ -1,7 +1,7 @@
 """One structured LLM call, with the failures every caller must treat alike."""
 
 import logging
-from typing import Any, Optional, Type
+from typing import Any, Optional
 
 import httpx
 from pydantic import BaseModel
@@ -22,7 +22,7 @@ class LLMConfigurationError(RuntimeError):
 
 
 async def ask(
-    llm: ModelManager, prompt: str, schema: Type[BaseModel], system: str
+    llm: ModelManager, prompt: str, schema: type[BaseModel], system: str
 ) -> Optional[Any]:
     """Returns the model's structured reply, or None when this one call failed.
 
