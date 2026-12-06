@@ -11,7 +11,7 @@ from onecrawler.cli.output import Sink
 from onecrawler.crawler.navigator.goal import GoalError
 from onecrawler.crawler.scope import DEFAULT_MAX_PAGES
 
-runner = CliRunner(env={"NO_COLOR": "1", "COLUMNS": "200"})
+runner = CliRunner(env={"TERM": "dumb"})
 
 PAGES = [
     {"url": "https://example.com/", "title": "Home", "text": "hello"},
