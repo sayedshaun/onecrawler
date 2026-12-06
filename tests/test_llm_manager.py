@@ -5,7 +5,7 @@ import asyncio
 import logging
 
 import pytest
-from deepharness import Gemini, Ollama, OpenAI
+from deepharness import Anthropic, Gemini, Ollama, OpenAI
 from deepharness.providers import CompletionResponse
 from pydantic import BaseModel, ValidationError
 
@@ -63,6 +63,26 @@ class TestProviders:
         manager = ModelManager(None, provider, "gemini-2.5-flash", api_key="k")
 
         assert isinstance(manager.model, Gemini)
+
+    def test_anthropic_is_claude(self):
+        manager = ModelManager(None, "anthropic", "claude-haiku-5-5", api_key="k")
+
+        assert isinstance(manager.model, Anthropic)
+        assert manager.model._http._config["headers"]["x-api-key"] == "k"
+
+    def test_anthropic_names_the_settings_it_does_not_take(self, caplog):
+        with caplog.at_level(logging.WARNING):
+            ModelManager(
+                None,
+                "anthropic",
+                "claude-haiku-5-5",
+                api_key="k",
+                base_url="http://x",
+                provider_kwargs={"temperature": 0},
+            )
+
+        assert "base_url is not used with Anthropic" in caplog.text
+        assert "temperature is not sent to Anthropic" in caplog.text
 
     @pytest.mark.parametrize(
         "base_url", [None, "http://localhost:11434", "http://localhost:11434/v1"]

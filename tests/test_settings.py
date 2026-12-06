@@ -120,7 +120,7 @@ class TestLLM:
 
     def test_an_unknown_provider_is_refused(self):
         with pytest.raises(ValueError, match="provider"):
-            LLM("m", provider="anthropic")
+            LLM("m", provider="nope")
 
     def test_the_key_falls_back_to_the_environment(self, monkeypatch):
         monkeypatch.setenv("ONECRAWLER_API_KEY", "from-env")

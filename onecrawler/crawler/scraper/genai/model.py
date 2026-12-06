@@ -17,7 +17,7 @@ import os
 import re
 from typing import Any, Optional, Type
 
-from deepharness import Gemini, Ollama, OpenAI
+from deepharness import Anthropic, Gemini, Ollama, OpenAI
 from deepharness.providers import LLM
 from pydantic import BaseModel, ValidationError
 
@@ -124,11 +124,12 @@ class ModelManager:
             return Ollama(self.model_name, base_url=base_url, **options)
 
         if provider in {"gemini", "google"}:
-            if self.base_url:
-                logger.warning("base_url is not used with Gemini")
-            if options.pop("temperature", None) is not None:
-                logger.warning("temperature is not sent to Gemini")
+            self._leave_out_unsent(options, "Gemini")
             return Gemini(self.model_name, self.api_key, **options)
+
+        if provider == "anthropic":
+            self._leave_out_unsent(options, "Anthropic")
+            return Anthropic(self.model_name, self.api_key, **options)
 
         if provider == "openai":
             # A custom base_url means an OpenAI-compatible server (llama.cpp,
@@ -145,6 +146,13 @@ class ModelManager:
             )
 
         raise ValueError(f"Unsupported provider: {self.model_provider}")
+
+    def _leave_out_unsent(self, options: dict[str, Any], name: str) -> None:
+        """Warns of the settings a provider with its own API takes no part of."""
+        if self.base_url:
+            logger.warning("base_url is not used with %s", name)
+        if options.pop("temperature", None) is not None:
+            logger.warning("temperature is not sent to %s", name)
 
     def _options(self) -> dict[str, Any]:
         unsent = sorted(set(self.provider_kwargs) - set(_SENT))

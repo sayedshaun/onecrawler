@@ -48,6 +48,6 @@ def run(coroutine: Awaitable[None]) -> None:
             raise
         error(
             "Chromium is not installed.",
-            hint="Run: onecrawler install-browser",
+            hint="Run: python -m playwright install chromium",
         )
         raise typer.Exit(EXIT_FAILURE)

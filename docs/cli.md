@@ -10,7 +10,7 @@ writing a script. It drives the same `Crawler`, `LinkExtractor`, `Scraper` and
 
 ```bash
 pip install onecrawler
-onecrawler install-browser          # once per machine: downloads Chromium
+python -m playwright install chromium   # once per machine: downloads Chromium
 onecrawler crawl https://example.com -n 10
 ```
 
@@ -26,7 +26,6 @@ on your `PATH`.
 | `scrape URL...` | Extracts the given pages only, following no links | yes |
 | `sitemap URL` | Lists URLs from `robots.txt` and the XML sitemaps | no |
 | `extract FILE` | Extracts structured data from saved pages with a model | no |
-| `install-browser` | Downloads the Chromium build OneCrawler drives | no |
 
 Run `onecrawler COMMAND --help` for every option of a command.
 
@@ -76,11 +75,11 @@ onecrawler scrape $(cat urls.txt) --content page -o pages.json
 | `--load-more CLICKS` | crawl | `Navigator(max_load_more=...)` | 20 |
 | `--pages FIRST-LAST` | crawl | `Navigator(pages=(FIRST, LAST))` | every page |
 | `--goal WORDS` | crawl | `Navigator(goal=WORDS)` | none |
-| `-o`, `--output FILE` | all but install-browser | | stdout |
-| `--json` | all but install-browser | | off |
-| `-v` | all but install-browser | | latest results only |
-| `-vv`, `-vvv` | all but install-browser | library logs at INFO, DEBUG | warnings |
-| `-q`, `--quiet` | all but install-browser | library logs at ERROR | |
+| `-o`, `--output FILE` | all | | stdout |
+| `--json` | all | | off |
+| `-v` | all | | latest results only |
+| `-vv`, `-vvv` | all | library logs at INFO, DEBUG | warnings |
+| `-q`, `--quiet` | all | library logs at ERROR | |
 
 `--include` and `--exclude` take wildcards matched against the URL path and can
 be given more than once.
@@ -207,7 +206,7 @@ with a better model or another schema, without crawling the site again.
 |--------|---------|---------|
 | `--schema FILE.py:CLASS` | The pydantic model to extract | required |
 | `-m`, `--model` | Model name | required |
-| `-p`, `--provider` | `openai`, `google` or `ollama` | `openai` |
+| `-p`, `--provider` | `openai`, `google`, `ollama` or `anthropic` | `openai` |
 | `--base-url` | Your own server: llama.cpp, vLLM or another OpenAI-compatible one, or Ollama | |
 | `--api-key` | The provider's key; also read from `ONECRAWLER_API_KEY` | |
 | `--temperature` | `0` for the same answer every run | the model's |
