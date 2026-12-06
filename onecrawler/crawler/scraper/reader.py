@@ -4,14 +4,18 @@ data.
 Every result has the same keys whatever the settings, so code reading one never meets a
 missing key: a key that does not apply is None, and a page that failed says why under
 ``"error"``.
+
+trafilatura imports urllib3's optional SOCKS support, which warns on every import when
+PySocks is missing. Onecrawler never uses it, so that one warning is left out while
+trafilatura loads.
 """
 
 import asyncio
 import logging
+import warnings
 from typing import Any
 
 import html_to_markdown as htm
-import trafilatura
 from cssselect import GenericTranslator, SelectorError
 from pydantic import BaseModel
 
@@ -20,6 +24,10 @@ from .genai.calls import ask
 from .genai.model import ModelManager
 from .genai.prompt import HIDDEN_SELECTORS, PAGE_PROMPT, SYSTEM_PROMPT
 from .links import WITHOUT_LINKS
+
+with warnings.catch_warnings():
+    warnings.filterwarnings("ignore", "SOCKS support in urllib3 requires", Warning)
+    import trafilatura
 
 logger = logging.getLogger(__name__)
 
