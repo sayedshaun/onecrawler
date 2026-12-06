@@ -10,7 +10,7 @@ from .base import BaseEngine
 from .link.deep import BFSRuntime
 from .link.helper import act_human_before_parse
 from .link.shallow import extract_url_from_current_page
-from .navigation import PageStatusError, check_status, goto, wait_to_retry
+from .navigation import PageLoader, reason
 from .pool import BrowserPool
 from .scheduler import BFScheduler
 from .scope import DEFAULT_MAX_PAGES, check_scope
@@ -116,63 +116,48 @@ class Scraper(BaseEngine):
             try:
                 html = await self._load(url)
             except Exception as exc:
-                self.logger.warning("Could not load %s: %s", url, _reason(exc))
-                return failed_result(url, f"Could not load the page: {_reason(exc)}")
+                self.logger.warning("Could not load %s: %s", url, reason(exc))
+                return failed_result(url, f"Could not load the page: {reason(exc)}")
 
             try:
                 result = await self.reader.read(url, html)
             except LLMConfigurationError:
                 raise
             except Exception as exc:
-                self.logger.warning("Could not read %s: %s", url, _reason(exc))
-                return failed_result(url, f"Could not read the page: {_reason(exc)}")
+                self.logger.warning("Could not read %s: %s", url, reason(exc))
+                return failed_result(url, f"Could not read the page: {reason(exc)}")
 
         if self.settings.keep_html:
             result["html"] = html
         return result
 
     async def _load(self, url: str) -> str:
-        """The page's rendered HTML, trying ``retries`` more times with twice the time
-        after a load that failed, each on a page of its own, so through the next proxy
-        too.
+        """The page's rendered HTML, each try on a page of its own, so through the next
+        proxy too.
 
         Raises:
             Exception: The last load's error, when no load worked.
         """
-        timeout = self.settings.timeout_ms
-        for attempt in range(1, self.settings.attempts + 1):
-            page = await self.browser.new_page()
-            try:
-                response = await goto(
-                    page,
-                    url,
-                    wait_until=self.settings.browser.wait_until,
-                    timeout=timeout,
-                    settle=self.settings.browser.settle,
-                )
-                self.browser.report(page, loaded=True)
-                check_status(response)
-                if self.settings.browser.human:
-                    await act_human_before_parse(page)
-                return await page.content()
-            except PageStatusError as exc:
-                if exc.lasting or attempt == self.settings.attempts:
-                    raise
-                await wait_to_retry(exc, url)
-            except Exception as exc:
-                self.browser.report(page, loaded=False)
-                if attempt == self.settings.attempts:
-                    raise
-                timeout *= 2
-                self.logger.info(
-                    "Loading %s failed; trying again with %d s: %s",
-                    url,
-                    timeout // 1000,
-                    _reason(exc),
-                )
-            finally:
-                await close_quietly(page)
-        raise AssertionError("unreachable: the last attempt returns or raises")
+        loader = PageLoader(
+            self.settings.attempts,
+            self.settings.timeout_ms,
+            self.settings.browser.wait_until,
+            self.settings.browser.settle,
+            self.browser.report,
+        )
+
+        async def open_page(previous):
+            if previous is not None:
+                await close_quietly(previous)
+            return await self.browser.new_page()
+
+        page = await loader.load(url, open_page, close_quietly)
+        try:
+            if self.settings.browser.human:
+                await act_human_before_parse(page)
+            return await page.content()
+        finally:
+            await close_quietly(page)
 
 
 class LinkExtractor(BaseEngine):
@@ -288,10 +273,3 @@ class LinkExtractor(BaseEngine):
                 yield link
         finally:
             await pool.close()
-
-
-def _reason(exc: BaseException) -> str:
-    """An error's first line, which says what went wrong without Playwright's call
-    log."""
-    text = str(exc).strip().splitlines()
-    return text[0] if text else type(exc).__name__

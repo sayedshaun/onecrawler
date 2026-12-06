@@ -13,13 +13,13 @@ from ..settings.navigator import Navigator as NavigatorSettings
 from ..filters import AND, by_date
 from ..utils.progress import make_progress_bar
 from .base import BaseEngine
-from .engine import _reason, start_browser
+from .engine import start_browser
 from .link.helper import (
     act_human_after_parse,
     act_human_before_parse,
     wildcard_link_match,
 )
-from .navigation import PageStatusError, check_status, goto, wait_to_retry
+from .navigation import PageLoader, PageStatusError, reason
 from .navigator import NavigationPlan, Navigator, page_url
 from .navigator.goal import Goal, read_goal
 from .pool import BrowserPool, BrowserPoolExhausted
@@ -211,7 +211,7 @@ class CrawlerRuntime:
             raise
         except Exception as e:
             logger.warning("Could not read %s: %s", url, e)
-            content = failed_result(url, f"Could not read the page: {_reason(e)}")
+            content = failed_result(url, f"Could not read the page: {reason(e)}")
 
         if self.keep_html and html is not None:
             content["html"] = html
@@ -292,7 +292,7 @@ class CrawlerRuntime:
         loaded = await self._load(url, page)
         if isinstance(loaded, BaseException):
             await self._record_failure(
-                failed_result(url, f"Could not load the page: {_reason(loaded)}")
+                failed_result(url, f"Could not load the page: {reason(loaded)}")
             )
             return
         try:
@@ -314,55 +314,42 @@ class CrawlerRuntime:
             await self._follow_every_link(url, page)
 
     async def _load(self, url: str, page):
-        """Loads ``url``, trying again with twice the time after a load that failed, as
-        a slow site's page often does at the first try; ``attempts`` loads in all.
+        """Loads ``url`` on the pool's ``page``, retrying through the next proxy on a
+        page of its own when there are several, as a dead or blocked proxy fails every
+        try.
 
-        With several proxies, a load is tried again through the next one, on a page of
-        its own: a dead or blocked proxy fails every try. Returns the page that loaded,
-        or the last load's error.
+        Returns the page that loaded, or the last load's error.
         """
         browser = getattr(self.pool, "browser", None)
-        pool_page = page
-        timeout = self.timeout
-        for attempt in range(1, self.attempts + 1):
-            try:
-                response = await goto(
-                    page,
-                    url,
-                    wait_until=self.wait_until,
-                    timeout=timeout,
-                    settle=self.settle,
-                )
-                self._report(browser, page, loaded=True)
-                check_status(response)
+        loader = PageLoader(
+            self.attempts,
+            self.timeout,
+            self.wait_until,
+            self.settle,
+            lambda loaded_page, loaded: self._report(browser, loaded_page, loaded),
+        )
+
+        async def open_page(previous):
+            if previous is None:
                 return page
-            except PageStatusError as e:
-                if e.lasting or attempt == self.attempts:
-                    logger.info("Leaving out %s: %s", url, e)
-                    if page is not pool_page:
-                        await self._close_retry_page(page)
-                    return e
-                await wait_to_retry(e, url)
-            except Exception as e:
-                self._report(browser, page, loaded=False)
-                if attempt == self.attempts:
-                    logger.warning("Failed to load %s: %s", url, _reason(e))
-                    if page is not pool_page:
-                        await self._close_retry_page(page)
-                    return e
-                timeout *= 2
-                logger.info(
-                    "Loading %s failed; trying again with %d s: %s",
-                    url,
-                    timeout // 1000,
-                    _reason(e),
-                )
-                fresh = await self._page_for_retry(browser)
-                if fresh is not None:
-                    if page is not pool_page:
-                        await self._close_retry_page(page)
-                    page = fresh
-        raise AssertionError("unreachable: the last attempt returns")
+            fresh = await self._page_for_retry(browser)
+            if fresh is None:
+                return previous
+            await close_page(previous)
+            return fresh
+
+        async def close_page(given_up):
+            if given_up is not page:
+                await self._close_retry_page(given_up)
+
+        try:
+            return await loader.load(url, open_page, close_page)
+        except PageStatusError as e:
+            logger.info("Leaving out %s: %s", url, e)
+            return e
+        except Exception as e:
+            logger.warning("Failed to load %s: %s", url, reason(e))
+            return e
 
     @staticmethod
     def _report(browser, page, loaded: bool) -> None:
