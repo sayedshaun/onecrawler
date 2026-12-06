@@ -180,7 +180,7 @@ async with Crawler(Settings()) as crawler:
 | `llm` | required | The model that plans. It may differ from `Settings.llm`: a small model plans well, while filling a schema may want a larger one; pass the same `LLM` to use one model for both |
 | `goal` | `None` | What to keep, in words: `"news from 2020"`, `"pages 5 to 20"`. The model reads it once, before any page loads, and the log says what it understood |
 | `pages` | `None` | Keep only the items on these pages of the start list, first and last included: `(10, 15)`. Pages are counted along the next-page link and "load more" clicks; the crawl stops at the last one |
-| `max_load_more` | `20` | Clicks, at most, on a list's "load more" control |
+| `max_load_more` | `20` | Clicks, at most, on a list's "load more" control; a scroll to the bottom that loads more items, where the control has gone or a click added nothing, counts as one |
 
 ### Saying what to keep in words
 

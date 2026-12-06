@@ -107,7 +107,9 @@ reads the page once and names, as XPath:
 
 - the links to the list's **items**, which are kept;
 - the **next page** of the list;
-- the **load more** control, which is clicked until it brings no new items;
+- the **load more** control, which is clicked until it brings no new items. When a
+  click adds nothing, or the control has gone, the page is scrolled to the bottom, as
+  many lists load the rest as they scroll; a scroll that adds items counts as a click;
 - **links to more of the list**: its sub-sections and archive.
 
 Each answer is checked on the live page before it is used: the items must be links on
