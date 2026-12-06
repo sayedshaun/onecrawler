@@ -17,6 +17,8 @@ Keep the codebase very clean, structured, and free of repetition: simple, readab
 - Name things for what they are.
 - Type-hint public functions, following the style already in the file.
 - Short Google-style docstrings on modules, classes, and public functions, wrapped at 88 by docformatter. Say why, not what. No other comments: no notes inside function bodies or above code; if code needs one, rename or split it instead.
+- No warnings. `make lint`, the pre-commit hooks (ruff, ruff format, docformatter), the test suite and `make docs-build` all run without a warning. Fix the cause; do not silence it with `# noqa`, a lint ignore or a warnings filter unless the line says why the rule cannot hold there.
+- A new file is formatted like the rest: pre-commit checks only tracked files, so run `uv run ruff format` and `uv run ruff check` on new files before their first commit.
 - Log through the logging module, never print. A swallowed exception is still logged.
 - Raise meaningful errors, catch only what you expect, and never let a failure end as an empty result.
 - Prefer the standard library; a new dependency needs justification.
