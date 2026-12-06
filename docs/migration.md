@@ -135,13 +135,6 @@ scrolls and mouse moves that pass for a person without stalling a crawl.
 | `Scraper.run(url)` returned one dict | Returns a list of one; `[page] = await scraper.run(url)` |
 | `Scraper.run(urls)` in completion order | In the order of `urls`; `stream()` yields in completion order |
 
-## Extractor
-
-| Before | After |
-| --- | --- |
-| `Extractor(llm, concurrency=2, max_retries=2, exclude_selectors=..., strip_links=...)` | `Extractor(Settings(llm=..., schema=..., concurrency=2, retries=1, ...))` |
-| `{"url", "result"}` or `{"url", "error"}` | The same keys as any result |
-
 ## Other Names
 
 | Before | After |
@@ -156,6 +149,3 @@ scrolls and mouse moves that pass for a person without stalling a crawl.
 | `-s`, `--strategy deep\|shallow` | `--follow site\|page` |
 | `-x`, `--extractor heuristic\|markdownify` | `--content article\|page` |
 | `-f`, `--format` | Removed |
-| `onecrawler install-browser` | Removed: run `python -m playwright install chromium` |
-| `--ai-model`, `--ai-base-url`, `--ai-api-key` | `--llm`, `--llm-base-url`, `--llm-api-key` |
-| `extract --retries 2` (calls in all) | `extract --retries 1` (asks again after the first) |
