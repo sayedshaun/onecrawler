@@ -107,8 +107,7 @@ def extract(
             "--concurrency",
             "-c",
             min=1,
-            help="Pages sent to the model at once; 1 for a local server with "
-            "one slot.",
+            help="Pages sent to the model at once; 1 for a local server with one slot.",
             rich_help_panel=_MODEL,
         ),
     ] = 2,
@@ -163,12 +162,14 @@ def extract(
         nonlocal failed
         try:
             with display.track("Extracting", total=total, exact_total=True):
-                async with Extractor(settings) as extractor:
-                    async with aclosing(extractor.stream(pages)) as records:
-                        async for record in records:
-                            sink.write(to_json(record))
-                            failed += record.get("error") is not None
-                            display.advance(_line(record))
+                async with (
+                    Extractor(settings) as extractor,
+                    aclosing(extractor.stream(pages)) as records,
+                ):
+                    async for record in records:
+                        sink.write(to_json(record))
+                        failed += record.get("error") is not None
+                        display.advance(_line(record))
         except LLMConfigurationError as exc:
             error(str(exc))
             raise CommandFailed() from exc

@@ -1,6 +1,7 @@
-import warnings
 import asyncio
 import importlib.util
+import warnings
+from typing import ClassVar
 
 import pytest
 
@@ -162,7 +163,7 @@ class TestSitemapParser:
         class Response:
             status_code = 200
             content = b"ok"
-            headers = {}
+            headers: ClassVar[dict] = {}
 
         class Session:
             def __init__(self):
@@ -422,7 +423,7 @@ SITEMAP_XML = b"""
 class FakeHTTPClient:
     """Serves a made-up site: robots.txt naming one sitemap, and that sitemap."""
 
-    pages = {
+    pages: ClassVar[dict] = {
         "https://example.com/robots.txt": b"Sitemap: https://example.com/sitemap.xml",
         "https://example.com/sitemap.xml": SITEMAP_XML,
     }
@@ -497,10 +498,13 @@ class TestSiteMapRun:
 
         assert urls == ["https://example.com/news/mid", "https://example.com/news/new"]
 
-    @pytest.mark.parametrize("kwargs", [{"max_urls": -1}, {"include_urls": "/news/*"}])
+    @pytest.mark.parametrize(
+        ("kwargs", "error"),
+        [({"max_urls": -1}, ValueError), ({"include_urls": "/news/*"}, TypeError)],
+    )
     @pytest.mark.asyncio
-    async def test_bad_arguments_raise(self, monkeypatch, kwargs):
-        with pytest.raises(ValueError):
+    async def test_bad_arguments_raise(self, monkeypatch, kwargs, error):
+        with pytest.raises(error):
             await self._run(monkeypatch, **kwargs)
 
     def test_a_negative_max_depth_raises(self):

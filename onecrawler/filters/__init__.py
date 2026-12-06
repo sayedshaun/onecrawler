@@ -7,12 +7,12 @@ from .similarity import by_cosine_similarity
 
 __all__ = [
     "AND",
-    "OR",
     "NOT",
+    "OR",
     "FilterChain",
+    "by_cosine_similarity",
     "by_date",
     "by_extension",
     "by_files",
     "by_keywords",
-    "by_cosine_similarity",
 ]

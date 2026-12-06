@@ -1,4 +1,5 @@
 import json
+from typing import ClassVar
 from unittest.mock import patch
 
 import pytest
@@ -25,10 +26,10 @@ FAILED = {"url": "https://example.com/x", "error": "The server answered 404"}
 class FakeEngine:
     """Stands in for Crawler, LinkExtractor and Scraper: yields fixed results."""
 
-    results: list = []
+    results: ClassVar[list] = []
     error: Exception = None
     seen_settings = None
-    seen_scope: dict = {}
+    seen_scope: ClassVar[dict] = {}
 
     def __init__(self, settings):
         FakeEngine.seen_settings = settings

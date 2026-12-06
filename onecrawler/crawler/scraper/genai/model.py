@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import re
-from typing import Any
+from typing import Any, Self
 
 from deepharness import Anthropic, Gemini, Ollama, OpenAI
 from deepharness.providers import LLM
@@ -208,7 +208,7 @@ class ModelManager:
     async def close(self) -> None:
         await self.model.aclose()
 
-    async def __aenter__(self) -> ModelManager:
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> None:

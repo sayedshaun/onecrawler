@@ -299,9 +299,12 @@ Here is an example of a custom semantic similarity filter using the `sentence-tr
 from typing import Callable
 from sentence_transformers import SentenceTransformer, util
 
-def by_semantic_similarity(query: str, threshold: float = 0.3) -> Callable[[dict], bool]:
+
+def by_semantic_similarity(
+    query: str, threshold: float = 0.3
+) -> Callable[[dict], bool]:
     # Load the model once when the filter is initialized
-    model = SentenceTransformer('all-MiniLM-L6-v2')
+    model = SentenceTransformer("all-MiniLM-L6-v2")
     query_emb = model.encode(query, convert_to_tensor=True)
 
     def _filter(item: dict) -> bool:

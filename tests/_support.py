@@ -2,10 +2,25 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import tomllib
 import types
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _project_version() -> str:
+    """The version in pyproject.toml, else the installed one, else 0.0.0."""
+    pyproject = ROOT / "pyproject.toml"
+    if pyproject.is_file():
+        project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
+        if "version" in project:
+            return project["version"]
+    try:
+        return version("onecrawler")
+    except PackageNotFoundError:
+        return "0.0.0"
 
 
 def ensure_package(name: str) -> types.ModuleType:
@@ -22,30 +37,8 @@ def ensure_package(name: str) -> types.ModuleType:
         if path not in module.__path__:
             module.__path__.append(path)
 
-    if name == "onecrawler":
-        if not hasattr(module, "__version__"):
-            version_str = None
-            try:
-                import re
-
-                pyproject_path = ROOT / "pyproject.toml"
-                with pyproject_path.open("r", encoding="utf-8") as f:
-                    content = f.read()
-                match = re.search(r'(?m)^version\s*=\s*["\']([^"\']+)["\']', content)
-                if match:
-                    version_str = match.group(1)
-            except Exception:
-                pass
-
-            if not version_str:
-                try:
-                    from importlib.metadata import version
-
-                    version_str = version("onecrawler")
-                except Exception:
-                    pass
-
-            module.__version__ = version_str or "0.0.0"
+    if name == "onecrawler" and not hasattr(module, "__version__"):
+        module.__version__ = _project_version()
 
     parts = name.split(".")
 
@@ -81,16 +74,13 @@ def load_module(name: str, relative_path: str):
 
 def load_settings_modules():
     """The browser, llm and crawler settings modules."""
-    import onecrawler.settings.browser as browser
-    import onecrawler.settings.crawler as crawler
-    import onecrawler.settings.llm as llm
+    from onecrawler.settings import browser, crawler, llm
 
     return browser, llm, crawler
 
 
 def load_link_modules():
-    import onecrawler.crawler.link.deep as deep
-    import onecrawler.crawler.link.helper as helper
+    from onecrawler.crawler.link import deep, helper
 
     return helper, deep
 

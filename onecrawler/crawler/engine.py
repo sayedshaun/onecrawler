@@ -1,7 +1,9 @@
 import asyncio
-from typing import Literal
 from collections.abc import AsyncGenerator
+from typing import Literal
 from urllib.parse import urlparse
+
+from playwright.async_api import Error as PlaywrightError
 
 from ..browser import GoogleChrome, close_quietly
 from ..proxy.pool import ProxyPool
@@ -11,7 +13,7 @@ from .base import BaseEngine
 from .link.deep import BFSRuntime
 from .link.helper import act_human_before_parse
 from .link.shallow import extract_url_from_current_page
-from .navigation import PageLoader, reason
+from .navigation import PageLoader, PageStatusError, reason
 from .pool import BrowserPool
 from .scheduler import BFScheduler
 from .scope import DEFAULT_MAX_PAGES, check_scope
@@ -123,7 +125,7 @@ class Scraper(ReadingEngine):
         async with self.semaphore:
             try:
                 html = await self._load(url)
-            except Exception as exc:
+            except (PageStatusError, PlaywrightError) as exc:
                 self.logger.warning("Could not load %s: %s", url, reason(exc))
                 return failed_result(url, f"Could not load the page: {reason(exc)}")
 
@@ -132,7 +134,9 @@ class Scraper(ReadingEngine):
             except LLMConfigurationError:
                 raise
             except Exception as exc:
-                self.logger.warning("Could not read %s: %s", url, reason(exc))
+                self.logger.warning(
+                    "Could not read %s: %s", url, reason(exc), exc_info=True
+                )
                 return failed_result(url, f"Could not read the page: {reason(exc)}")
 
         if self.settings.keep_html:
@@ -227,8 +231,8 @@ class LinkExtractor(BaseEngine):
             return await extract_url_from_current_page(
                 url=url,
                 browser=self.browser,
-                include_link_patterns=include_urls,
-                exclude_link_patterns=exclude_urls,
+                include_urls=include_urls,
+                exclude_urls=exclude_urls,
                 max_links=max_pages,
             )
         return [
@@ -267,8 +271,8 @@ class LinkExtractor(BaseEngine):
             spider=LinkSpider(base_prefix),
             base_prefix=base_prefix,
             max_links=max_pages,
-            include_pattern=include_urls,
-            exclude_pattern=exclude_urls,
+            include_urls=include_urls,
+            exclude_urls=exclude_urls,
             human=self.settings.browser.human,
             concurrency=self.settings.concurrency,
             streaming=True,

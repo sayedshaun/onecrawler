@@ -10,8 +10,9 @@ better model or another schema without crawling the site again.
 import asyncio
 import json
 import logging
-from pathlib import Path
 from collections.abc import AsyncIterator, Iterable, Iterator
+from pathlib import Path
+from typing import Self
 
 from .crawler.scraper.genai.calls import LLMConfigurationError
 from .crawler.scraper.reader import PageReader, failed_result
@@ -57,7 +58,7 @@ class Extractor:
         self.settings = settings
         self.reader = PageReader(settings)
 
-    async def __aenter__(self) -> "Extractor":
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, *exc_info) -> None:
@@ -123,7 +124,7 @@ class Extractor:
         except LLMConfigurationError:
             raise
         except Exception as exc:
-            logger.warning("Extraction failed for %s: %s", url, exc)
+            logger.warning("Extraction failed for %s: %s", url, exc, exc_info=True)
             return index, failed_result(url, f"{type(exc).__name__}: {exc}")
         return index, result
 
@@ -161,7 +162,9 @@ def _read_file(path: Path) -> Iterator[dict]:
             except json.JSONDecodeError as exc:
                 raise ValueError(f"{path}:{number} is not valid JSON: {exc}") from exc
             if not isinstance(page, dict):
-                raise ValueError(f"{path}:{number} is not a JSON object")
+                raise ValueError(  # noqa: TRY004 - bad file content, not a bad argument
+                    f"{path}:{number} is not a JSON object"
+                )
             yield page
 
 

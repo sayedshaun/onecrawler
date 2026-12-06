@@ -37,7 +37,9 @@ async def main():
     urls = await SiteMap(settings).run("https://example.com", include_urls=["/news/*"])
 
     async with Scraper(settings) as scraper:
-        pages = await scraper.run(urls)  # [{"url": ..., "title": ..., "text": ...}, ...]
+        pages = await scraper.run(
+            urls
+        )  # [{"url": ..., "title": ..., "text": ...}, ...]
 
     writer.dump_json(pages, "output.json")
 ```

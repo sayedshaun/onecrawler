@@ -10,8 +10,8 @@ logger = logging.getLogger(__name__)
 async def extract_url_from_current_page(
     url: str,
     browser,
-    include_link_patterns: list[str] | None = None,
-    exclude_link_patterns: list[str] | None = None,
+    include_urls: list[str] | None = None,
+    exclude_urls: list[str] | None = None,
     max_links: int | None = None,
 ) -> list[str]:
     """Extracts internal links from a single page.
@@ -24,8 +24,8 @@ async def extract_url_from_current_page(
     Args:
         url (str): The URL of the page to parse.
         browser (GoogleChrome): The browser instance to use.
-        include_link_patterns (list[str] | None): Glob patterns for path filtering.
-        exclude_link_patterns (list[str] | None): Glob patterns for path filtering.
+        include_urls (list[str] | None): Glob patterns for path filtering.
+        exclude_urls (list[str] | None): Glob patterns for path filtering.
         max_links (int | None): Maximum number of links to extract.
 
     Returns:
@@ -78,22 +78,20 @@ async def extract_url_from_current_page(
 
             logger.debug(f"Considering URL: {href}")
 
-            if include_link_patterns:
-                if not wildcard_link_match(
-                    href,
-                    base_prefix,
-                    include_link_patterns,
-                ):
-                    continue
+            if include_urls and not wildcard_link_match(
+                href,
+                base_prefix,
+                include_urls,
+            ):
+                continue
 
-            if exclude_link_patterns:
-                if wildcard_link_match(
-                    href,
-                    base_prefix,
-                    exclude_link_patterns,
-                ):
-                    logger.debug(f"Excluded URL: {href}")
-                    continue
+            if exclude_urls and wildcard_link_match(
+                href,
+                base_prefix,
+                exclude_urls,
+            ):
+                logger.debug(f"Excluded URL: {href}")
+                continue
 
             links.add(href)
 

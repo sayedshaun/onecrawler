@@ -18,24 +18,23 @@ from urllib.parse import urldefrag, urljoin, urlparse
 import lxml.html
 from lxml import etree
 
-_DROP = " | ".join(
-    [
-        "//script",
-        "//style",
-        "//svg",
-        "//noscript",
-        "//template",
-        "//iframe",
-        "//head",
-        "//header[not(ancestor::article or ancestor::main)]",
-        "//footer[not(ancestor::article or ancestor::main)]",
-        "//*[@hidden]",
-        "//*[@aria-hidden='true']",
-        "//*[contains(translate(@style, ' ', ''), 'display:none')]",
-        "//comment()",
-        "//processing-instruction()",
-    ]
+_DROPPED = (
+    "//script",
+    "//style",
+    "//svg",
+    "//noscript",
+    "//template",
+    "//iframe",
+    "//head",
+    "//header[not(ancestor::article or ancestor::main)]",
+    "//footer[not(ancestor::article or ancestor::main)]",
+    "//*[@hidden]",
+    "//*[@aria-hidden='true']",
+    "//*[contains(translate(@style, ' ', ''), 'display:none')]",
+    "//comment()",
+    "//processing-instruction()",
 )
+_DROP = " | ".join(_DROPPED)
 
 _KEEP = {
     "id",

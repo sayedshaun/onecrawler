@@ -3,4 +3,4 @@ from .crawler import Settings
 from .llm import LLM
 from .navigator import Navigator
 
-__all__ = ["Browser", "LLM", "Navigator", "Settings"]
+__all__ = ["LLM", "Browser", "Navigator", "Settings"]

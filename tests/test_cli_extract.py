@@ -1,6 +1,7 @@
 """``onecrawler extract``: loading the schema, saving records, and exit status."""
 
 import json
+from typing import ClassVar
 from unittest.mock import patch
 
 import pytest
@@ -28,7 +29,7 @@ NOT_A_MODEL = 1
 class FakeExtractor:
     """Stands in for Extractor: one record per page, failing pages named in fail."""
 
-    fail: set = set()
+    fail: ClassVar[set] = set()
     error: Exception = None
     seen = None
 

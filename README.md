@@ -76,7 +76,9 @@ The snippets run inside an `async` function, as in the quick start.
 **Find URLs, then read them** ([guide](https://sayedshaun.github.io/onecrawler/packages/sitemap/))
 
 ```python
-urls = await SiteMap(settings).run("https://example.com", max_urls=500, include_urls=["/blog/*"])
+urls = await SiteMap(settings).run(
+    "https://example.com", max_urls=500, include_urls=["/blog/*"]
+)
 
 async with Scraper(settings) as scraper:
     pages = await scraper.run(urls)
@@ -86,7 +88,9 @@ async with Scraper(settings) as scraper:
 
 ```python
 navigator = Navigator(llm=LLM("gpt-4o-mini"), goal="COVID-19 news from 2020")
-pages = await crawler.run("https://example.com/news", navigator=navigator, include_urls=["/news/*"])
+pages = await crawler.run(
+    "https://example.com/news", navigator=navigator, include_urls=["/news/*"]
+)
 ```
 
 **Get typed fields** ([guide](https://sayedshaun.github.io/onecrawler/configuration/#llm))
@@ -95,6 +99,7 @@ pages = await crawler.run("https://example.com/news", navigator=navigator, inclu
 class Article(BaseModel):
     title: str
     summary: str
+
 
 settings = Settings(llm=LLM("claude-haiku-5-5", provider="anthropic"), schema=Article)
 ```

@@ -132,7 +132,7 @@ def dump_csv(
     fieldnames: list = []
     seen = set()
     for row in rows:
-        for key in row.keys():
+        for key in row:
             if key not in seen:
                 seen.add(key)
                 fieldnames.append(key)
@@ -146,8 +146,8 @@ def dump_csv(
 
 
 __all__ = [
+    "dump_csv",
     "dump_json",
     "dump_jsonl",
     "dump_txt",
-    "dump_csv",
 ]
