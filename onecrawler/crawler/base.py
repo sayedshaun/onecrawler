@@ -1,6 +1,6 @@
 import logging
 from abc import ABC
-from typing import Any, Optional
+from typing import Any
 
 
 class BaseEngine(ABC):
@@ -36,8 +36,8 @@ class BaseEngine(ABC):
 
     async def __aexit__(
         self,
-        exc_type: Optional[type[BaseException]],
-        exc: Optional[BaseException],
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
         tb: Any,
     ):
         """Closes the engine when exiting the context.

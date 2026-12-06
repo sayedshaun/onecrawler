@@ -1,4 +1,3 @@
-from typing import Optional
 from urllib.parse import urldefrag, urlparse
 
 
@@ -8,7 +7,7 @@ def origin_of(url: str) -> str:
     return f"{parsed.scheme}://{parsed.netloc}"
 
 
-def redirected_origin(base_prefix: str, final_url: str) -> Optional[str]:
+def redirected_origin(base_prefix: str, final_url: str) -> str | None:
     """Returns ``final_url``'s origin when a redirect moved it off ``base_prefix``.
 
     A seed that redirects — an apex domain sent to its ``www`` host, say — would

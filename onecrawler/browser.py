@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import suppress
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from playwright.async_api import async_playwright
 
@@ -29,7 +29,7 @@ async def close_quietly(target) -> None:
     """
     try:
         await asyncio.wait_for(target.close(), CLOSE_TIMEOUT)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         logger.warning(
             "A %s did not close within %.0f s; leaving it behind",
             type(target).__name__,
@@ -56,23 +56,23 @@ class GoogleChrome:
     Attributes:
         settings (Browser): Configuration for the browser and context.
         timeout_ms (int): Milliseconds a page action or load may take.
-        proxy_pool (Optional[ProxyPool]): Pool of proxies to rotate across pages.
-        playwright (Optional[Playwright]): The Playwright instance.
-        browser (Optional[Browser]): The Chromium browser instance.
-        context (Optional[BrowserContext]): The default (shared) browser context.
+        proxy_pool (ProxyPool | None): Pool of proxies to rotate across pages.
+        playwright (Playwright | None): The Playwright instance.
+        browser (Browser | None): The Chromium browser instance.
+        context (BrowserContext | None): The default (shared) browser context.
     """
 
     def __init__(
         self,
         settings: Browser,
-        proxy_pool: Optional[ProxyPool] = None,
+        proxy_pool: ProxyPool | None = None,
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
     ):
         """Initializes the GoogleChrome wrapper.
 
         Args:
             settings (Browser): The settings to use for the browser.
-            proxy_pool (Optional[ProxyPool]): Proxies to rotate across pages.
+            proxy_pool (ProxyPool | None): Proxies to rotate across pages.
             timeout_ms (int): Milliseconds a page action or load may take.
         """
         self.settings = settings
@@ -90,7 +90,7 @@ class GoogleChrome:
         the default one (i.e. more than one proxy is configured)."""
         return bool(self.proxy_pool and len(self.proxy_pool.proxies) > 1)
 
-    def _context_kwargs(self, proxy: Optional[Proxy]) -> dict:
+    def _context_kwargs(self, proxy: Proxy | None) -> dict:
         """Builds the ``browser.new_context()`` kwargs for the given proxy.
 
         CSP and HTTPS errors are ignored: a crawl reads pages as they render, broken

@@ -1,5 +1,4 @@
 import logging
-from typing import Optional
 from collections.abc import Callable, Sequence
 
 logger = logging.getLogger(__name__)
@@ -10,9 +9,7 @@ CONTENT_DATE_FIELDS = ("date",)
 CONTENT_URL_FIELD = "url"
 
 
-def resolve_field(
-    item: dict, fields: Sequence[str], *, filter_name: str
-) -> Optional[str]:
+def resolve_field(item: dict, fields: Sequence[str], *, filter_name: str) -> str | None:
     """Returns the first truthy value among `fields`, or None.
 
     Logs at debug level when none of the expected fields are present, so a filter that

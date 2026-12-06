@@ -1,5 +1,4 @@
 import logging
-from typing import Optional
 from urllib.parse import urlparse
 
 from ...browser import close_quietly
@@ -11,9 +10,9 @@ logger = logging.getLogger(__name__)
 async def extract_url_from_current_page(
     url: str,
     browser,
-    include_link_patterns: Optional[list[str]] = None,
-    exclude_link_patterns: Optional[list[str]] = None,
-    max_links: Optional[int] = None,
+    include_link_patterns: list[str] | None = None,
+    exclude_link_patterns: list[str] | None = None,
+    max_links: int | None = None,
 ) -> list[str]:
     """Extracts internal links from a single page.
 
@@ -25,9 +24,9 @@ async def extract_url_from_current_page(
     Args:
         url (str): The URL of the page to parse.
         browser (GoogleChrome): The browser instance to use.
-        include_link_patterns (Optional[list[str]]): Glob patterns for path filtering.
-        exclude_link_patterns (Optional[list[str]]): Glob patterns for path filtering.
-        max_links (Optional[int]): Maximum number of links to extract.
+        include_link_patterns (list[str] | None): Glob patterns for path filtering.
+        exclude_link_patterns (list[str] | None): Glob patterns for path filtering.
+        max_links (int | None): Maximum number of links to extract.
 
     Returns:
         list[str]: A list of absolute internal URLs found on the page.

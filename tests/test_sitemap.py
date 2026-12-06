@@ -254,12 +254,12 @@ class TestSitemapParserEarlyExit:
             f"<sitemap><loc>https://example.com/big/{i}.xml</loc></sitemap>"
             for i in range(big_index_children)
         )
-        root_xml = """
+        root_xml = b"""
             <sitemapindex>
               <sitemap><loc>https://example.com/leaf.xml</loc></sitemap>
               <sitemap><loc>https://example.com/big.xml</loc></sitemap>
             </sitemapindex>
-        """.encode()
+        """
         pages = {
             "https://example.com/root.xml": root_xml,
             "https://example.com/leaf.xml": f"""

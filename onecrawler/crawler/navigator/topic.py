@@ -6,7 +6,6 @@ asked about twice.
 """
 
 import logging
-from typing import Optional
 from collections.abc import Awaitable, Callable, Iterable
 from urllib.parse import urlparse
 
@@ -62,7 +61,7 @@ def batches(items: list[tuple[str, str]]) -> Iterable[list[tuple[str, str]]]:
         yield items[start : start + BATCH]
 
 
-Ask = Callable[[str, type, str], Awaitable[Optional[BaseModel]]]
+Ask = Callable[[str, type, str], Awaitable[BaseModel | None]]
 
 
 class TopicChooser:

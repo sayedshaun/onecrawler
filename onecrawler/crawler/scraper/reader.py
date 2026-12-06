@@ -8,7 +8,7 @@ missing key: a key that does not apply is None, and a page that failed says why 
 
 import asyncio
 import logging
-from typing import Any, Optional
+from typing import Any
 
 import html_to_markdown as htm
 import trafilatura
@@ -29,12 +29,12 @@ NO_TEXT = "The page has no text"
 NO_ANSWER = "The LLM gave no answer that fits the schema; the log says why"
 
 
-def new_result(url: Optional[str], **values: Any) -> dict:
+def new_result(url: str | None, **values: Any) -> dict:
     """A result with every key, each None unless given."""
     return {**dict.fromkeys(RESULT_KEYS), "url": url, **values}
 
 
-def failed_result(url: Optional[str], error: str) -> dict:
+def failed_result(url: str | None, error: str) -> dict:
     """The result of a page that could not be read, saying why."""
     return new_result(url, error=error)
 
@@ -65,7 +65,7 @@ class PageReader:
             **(WITHOUT_LINKS if settings.strip_links else {}),
         )
 
-    async def read(self, url: str, html: Optional[str]) -> dict:
+    async def read(self, url: str, html: str | None) -> dict:
         """Reads a page's rendered HTML into its result.
 
         Raises:
@@ -79,13 +79,13 @@ class PageReader:
         content, text = await asyncio.to_thread(self._text, html)
         return await self._finish(new_result(url, content=content, **metadata), text)
 
-    async def read_text(self, url: Optional[str], text: Optional[str]) -> dict:
+    async def read_text(self, url: str | None, text: str | None) -> dict:
         """Reads a page saved as text, such as an earlier result's ``"text"``."""
         if not text:
             return failed_result(url, NO_TEXT)
         return await self._finish(new_result(url), text)
 
-    async def _finish(self, result: dict, text: Optional[str]) -> dict:
+    async def _finish(self, result: dict, text: str | None) -> dict:
         if not text:
             result["error"] = NO_TEXT
             return result
@@ -100,7 +100,7 @@ class PageReader:
             result["data"] = data
         return result
 
-    async def extract(self, text: str) -> Optional[BaseModel]:
+    async def extract(self, text: str) -> BaseModel | None:
         """The LLM's reply to ``text`` as a schema instance, trying ``attempts`` times,
         or None when no reply fit.
 
@@ -119,14 +119,14 @@ class PageReader:
                 logger.debug("No usable answer; asking again (%d)", attempt + 1)
         return None
 
-    def _text(self, html: str) -> tuple[str, Optional[str]]:
+    def _text(self, html: str) -> tuple[str, str | None]:
         if self.settings.content == "article":
             article = self._article(html)
             if article:
                 return "article", article
         return "page", self._page(html)
 
-    def _article(self, html: str) -> Optional[str]:
+    def _article(self, html: str) -> str | None:
         return trafilatura.extract(
             html,
             output_format="markdown",
@@ -138,7 +138,7 @@ class PageReader:
             prune_xpath=self._prune_xpath or None,
         )
 
-    def _page(self, html: str) -> Optional[str]:
+    def _page(self, html: str) -> str | None:
         markdown = htm.convert(html, self._page_options).content
         markdown = "\n".join(line.rstrip() for line in markdown.splitlines()).strip()
         return markdown or None

@@ -8,7 +8,7 @@ import sys
 from contextlib import aclosing
 from enum import Enum
 from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated
 from collections.abc import AsyncIterator, Callable
 from urllib.parse import urlparse
 
@@ -88,7 +88,7 @@ Limit = Annotated[
     ),
 ]
 CrawlLimit = Annotated[
-    Optional[int],
+    int | None,
     typer.Option(
         "--limit",
         "-n",
@@ -118,7 +118,7 @@ FollowLinks = Annotated[
     ),
 ]
 Include = Annotated[
-    Optional[list[str]],
+    list[str] | None,
     typer.Option(
         "--include",
         "-i",
@@ -128,7 +128,7 @@ Include = Annotated[
     ),
 ]
 Exclude = Annotated[
-    Optional[list[str]],
+    list[str] | None,
     typer.Option(
         "--exclude",
         "-e",
@@ -147,7 +147,7 @@ PageContent = Annotated[
     ),
 ]
 ExcludeSelector = Annotated[
-    Optional[list[str]],
+    list[str] | None,
     typer.Option(
         "--exclude-selector",
         metavar="CSS",
@@ -166,7 +166,7 @@ StripLinks = Annotated[
     ),
 ]
 Output = Annotated[
-    Optional[Path],
+    Path | None,
     typer.Option(
         "--output",
         "-o",
@@ -233,7 +233,7 @@ Timeout = Annotated[
 ]
 
 NavigateWith = Annotated[
-    Optional[str],
+    str | None,
     typer.Option(
         "--llm",
         metavar="MODEL",
@@ -245,7 +245,7 @@ NavigateWith = Annotated[
     ),
 ]
 NavigateBaseUrl = Annotated[
-    Optional[str],
+    str | None,
     typer.Option(
         "--llm-base-url",
         help="The OpenAI-compatible API to call, if not OpenAI's own.",
@@ -254,7 +254,7 @@ NavigateBaseUrl = Annotated[
     ),
 ]
 NavigateApiKey = Annotated[
-    Optional[str],
+    str | None,
     typer.Option(
         "--llm-api-key",
         envvar="ONECRAWLER_API_KEY",
@@ -275,7 +275,7 @@ LoadMore = Annotated[
 ]
 
 
-def _page_range(value: Optional[str]) -> Optional[tuple[int, int]]:
+def _page_range(value: str | None) -> tuple[int, int] | None:
     if value is None:
         return None
     first, _, last = value.partition("-")
@@ -289,7 +289,7 @@ def _page_range(value: Optional[str]) -> Optional[tuple[int, int]]:
 
 
 Pages = Annotated[
-    Optional[str],
+    str | None,
     typer.Option(
         "--pages",
         metavar="FIRST-LAST",
@@ -300,7 +300,7 @@ Pages = Annotated[
     ),
 ]
 Goal = Annotated[
-    Optional[str],
+    str | None,
     typer.Option(
         "--goal",
         metavar="WORDS",
@@ -313,7 +313,7 @@ Goal = Annotated[
 ]
 
 
-def _llm(model: str, base_url: Optional[str], api_key: Optional[str]) -> LLM:
+def _llm(model: str, base_url: str | None, api_key: str | None) -> LLM:
     return LLM(model, base_url=base_url, api_key=api_key, options={"temperature": 0})
 
 
@@ -354,7 +354,7 @@ def _settings(
     )
 
 
-def _destination(output: Optional[Path], json_output: bool) -> Sink:
+def _destination(output: Path | None, json_output: bool) -> Sink:
     """Results go to ``output``, else to stdout unless a person is reading it."""
     if output is not None:
         return open_sink(output)
@@ -396,7 +396,7 @@ def _finish(
     display: Display,
     noun: str,
     url: str,
-    output: Optional[Path],
+    output: Path | None,
     failed: int = 0,
 ) -> None:
     found = sink.count - failed

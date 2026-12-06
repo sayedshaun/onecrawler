@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "onecrawler"
 version = "0.1.11"
-description = "Async Python crawling library with sitemap discovery, browser-based extraction, and LLM-powered structured output — one Settings object drives it all."
+description = "Say what you want from a site in plain words; Onecrawler finds the pages and returns clean text or your own typed data."
 readme = "README.md"
 license = "MIT"
 authors = [
@@ -74,7 +74,8 @@ line-length = 88
 target-version = "py311"
 
 [tool.ruff.lint]
-extend-select = ["UP006", "UP035"]
+extend-select = ["UP"]
+ignore = ["UP038"]
 
 [tool.ruff.lint.per-file-ignores]
 # Barrel modules intentionally re-export names for the public API; the

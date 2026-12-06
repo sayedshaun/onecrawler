@@ -10,7 +10,6 @@ import logging
 import re
 import zlib
 from datetime import date
-from typing import Optional
 from collections.abc import Callable
 from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
@@ -91,7 +90,7 @@ class HTTPClient:
         user_agent: str,
         retries: int,
         retry_delay: int,
-        proxy_pool: Optional[ProxyPool] = None,
+        proxy_pool: ProxyPool | None = None,
     ):
         """Initializes HTTPClient."""
         self.concurrency = concurrency
@@ -100,7 +99,7 @@ class HTTPClient:
         self.max_retries = retries
         self.retry_delay = retry_delay
         self.proxy_pool = proxy_pool or ProxyPool()
-        self._session: Optional[AsyncSession] = None
+        self._session: AsyncSession | None = None
         self._semaphore = asyncio.Semaphore(concurrency)
 
     async def __aenter__(self):
@@ -114,14 +113,14 @@ class HTTPClient:
         if self._session:
             await self._session.close()
 
-    async def get(self, url: str) -> Optional[bytes]:
+    async def get(self, url: str) -> bytes | None:
         """Fetches raw bytes from a URL with retry and proxy logic.
 
         Args:
             url (str): The URL to fetch.
 
         Returns:
-            Optional[bytes]: The response content, or None on failure.
+            bytes | None: The response content, or None on failure.
         """
         for attempt in range(1, self.max_retries + 1):
             proxy = self.proxy_pool.next()
@@ -162,7 +161,7 @@ class HTTPClient:
                         f"Cf-Mitigated: {resp.headers.get('Cf-Mitigated', 'none')}"
                     )
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 self.proxy_pool.failed(proxy)
                 logger.warning(f"Timeout for {url} (attempt {attempt})")
             except Exception as e:
@@ -174,14 +173,14 @@ class HTTPClient:
 
         return None
 
-    async def get_text(self, url: str) -> Optional[str]:
+    async def get_text(self, url: str) -> str | None:
         """Fetches a URL and decodes the response as text.
 
         Args:
             url (str): The URL to fetch.
 
         Returns:
-            Optional[str]: The decoded text, or None on failure.
+            str | None: The decoded text, or None on failure.
         """
         data = await self.get(url)
         if data is None:
@@ -204,7 +203,7 @@ class RobotsParser:
     def __init__(self, client: HTTPClient):
         """Initializes RobotsParser."""
         self.client = client
-        self._parser_cache: dict[str, Optional[RobotFileParser]] = {}
+        self._parser_cache: dict[str, RobotFileParser | None] = {}
         self._fetch_locks: dict[str, asyncio.Lock] = {}
 
     async def fetch_sitemaps(self, base_url: str) -> list[str]:
@@ -281,8 +280,8 @@ class SitemapParser:
     async def parse_all(
         self,
         sitemap_urls: list[str],
-        target_count: Optional[int] = None,
-        on_records: Optional[Callable[[int], None]] = None,
+        target_count: int | None = None,
+        on_records: Callable[[int], None] | None = None,
     ) -> tuple[list[URLRecord], list[str]]:
         """Iteratively parses sitemaps, following nested index links.
 
@@ -291,13 +290,13 @@ class SitemapParser:
 
         Args:
             sitemap_urls (list[str]): Initial sitemap URLs to parse.
-            target_count (Optional[int]): If set, stop traversing once at least
+            target_count (int | None): If set, stop traversing once at least
                 this many records have been collected, instead of following
                 every nested sitemap index to exhaustion. Callers are
                 responsible for padding this with enough of a margin to
                 survive any post-parse filtering they'll apply — this method
                 does no filtering of its own.
-            on_records (Optional[Callable[[int], None]]): Called with the
+            on_records (Callable[[int], None] | None): Called with the
                 number of new records each time a sitemap fetch completes,
                 e.g. to drive a progress bar.
 
@@ -434,7 +433,7 @@ class SitemapParser:
         return records, child_sitemaps
 
     @staticmethod
-    def _find_text(element: etree._Element, tag: str) -> Optional[str]:
+    def _find_text(element: etree._Element, tag: str) -> str | None:
         """Finds the text content of a child tag within an element."""
         for child in element:
             local = (
@@ -470,7 +469,7 @@ class HTMLCrawler:
         concurrency: int,
         max_crawl_pages: int,
         max_crawl_depth: int,
-        robots: Optional["RobotsParser"] = None,
+        robots: RobotsParser | None = None,
     ):
         """Initializes HTMLCrawler."""
         self.client = client
@@ -481,13 +480,13 @@ class HTMLCrawler:
         self._semaphore = asyncio.Semaphore(concurrency)
 
     async def crawl(
-        self, base_url: str, on_record: Optional[Callable[[], None]] = None
+        self, base_url: str, on_record: Callable[[], None] | None = None
     ) -> list[URLRecord]:
         """Crawls a site starting from base_url to find internal links.
 
         Args:
             base_url (str): The starting URL.
-            on_record (Optional[Callable[[], None]]): Called once per page
+            on_record (Callable[[], None] | None): Called once per page
                 successfully crawled, e.g. to drive a progress bar.
 
         Returns:
@@ -583,7 +582,7 @@ class SiteMap:
         self.user_agent = user_agent
 
     @staticmethod
-    def _parse_lastmod(lastmod: Optional[str]) -> Optional[date]:
+    def _parse_lastmod(lastmod: str | None) -> date | None:
         """Parses a sitemap lastmod string into a date object."""
         if not lastmod:
             return None
@@ -608,9 +607,9 @@ class SiteMap:
         url: str,
         *,
         max_urls: int = DEFAULT_MAX_URLS,
-        include_urls: Optional[list[str]] = None,
-        start_date: Optional[date] = None,
-        end_date: Optional[date] = None,
+        include_urls: list[str] | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
         strict_dates: bool = False,
     ) -> list[str]:
         """Finds the site's URLs.

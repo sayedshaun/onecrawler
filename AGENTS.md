@@ -15,7 +15,7 @@ Keep the codebase very clean, structured, and free of repetition: simple, readab
 - One responsibility per module; a new concern gets a new module, not another branch in an old one.
 - Short, single-purpose functions. Return early instead of nesting. If the second half needs explaining, that half is a function.
 - Name things for what they are.
-- Type-hint public functions with built-in generics: `list[str]`, `dict[str, int]`, `type[Model]`, not `typing.List` and the like, and `Callable` and the other abstract types from `collections.abc`. Ruff enforces it.
+- Type-hint public functions with built-in generics: `list[str]`, `dict[str, int]`, `type[Model]`, `str | None`, not `typing.List`, `Optional` and the like, and `Callable` and the other abstract types from `collections.abc`. Ruff enforces it.
 - Short Google-style docstrings on modules, classes, and public functions, wrapped at 88 by docformatter. Say why, not what. No other comments: no notes inside function bodies or above code; if code needs one, rename or split it instead.
 - No warnings. `make lint`, the pre-commit hooks (ruff, ruff format, docformatter), the test suite and `make docs-build` all run without a warning. Fix the cause; do not silence it with `# noqa`, a lint ignore or a warnings filter unless the line says why the rule cannot hold there.
 - A new file is formatted like the rest: pre-commit checks only tracked files, so run `uv run ruff format` and `uv run ruff check` on new files before their first commit.

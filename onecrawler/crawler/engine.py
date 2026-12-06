@@ -1,5 +1,5 @@
 import asyncio
-from typing import Literal, Optional, Union
+from typing import Literal
 from collections.abc import AsyncGenerator
 from urllib.parse import urlparse
 
@@ -19,7 +19,7 @@ from .scraper.genai.calls import LLMConfigurationError
 from .scraper.reader import PageReader, failed_result
 from .spider import LinkSpider
 
-Urls = Union[str, list[str]]
+Urls = str | list[str]
 
 
 def start_browser(settings: Settings) -> GoogleChrome:
@@ -37,8 +37,8 @@ class ReadingEngine(BaseEngine):
     def __init__(self, settings: Settings):
         super().__init__()
         self.settings = settings
-        self.browser: Optional[GoogleChrome] = None
-        self.reader: Optional[PageReader] = None
+        self.browser: GoogleChrome | None = None
+        self.reader: PageReader | None = None
 
     async def start(self):
         """Starts the browser, and the LLM client when a schema is set."""
@@ -183,7 +183,7 @@ class LinkExtractor(BaseEngine):
     def __init__(self, settings: Settings):
         super().__init__()
         self.settings = settings
-        self.browser: Optional[GoogleChrome] = None
+        self.browser: GoogleChrome | None = None
 
     async def start(self):
         """Starts the browser."""
@@ -200,10 +200,10 @@ class LinkExtractor(BaseEngine):
         self,
         url: str,
         *,
-        max_pages: Optional[int] = DEFAULT_MAX_PAGES,
+        max_pages: int | None = DEFAULT_MAX_PAGES,
         follow: Literal["site", "page"] = "site",
-        include_urls: Optional[list[str]] = None,
-        exclude_urls: Optional[list[str]] = None,
+        include_urls: list[str] | None = None,
+        exclude_urls: list[str] | None = None,
     ) -> list[str]:
         """Finds the links of ``url``'s site.
 
@@ -245,9 +245,9 @@ class LinkExtractor(BaseEngine):
         self,
         url: str,
         *,
-        max_pages: Optional[int] = DEFAULT_MAX_PAGES,
-        include_urls: Optional[list[str]] = None,
-        exclude_urls: Optional[list[str]] = None,
+        max_pages: int | None = DEFAULT_MAX_PAGES,
+        include_urls: list[str] | None = None,
+        exclude_urls: list[str] | None = None,
     ) -> AsyncGenerator[str, None]:
         """Yields the links of ``url``'s site as they are found, following links across
         the site; arguments as ``run``."""

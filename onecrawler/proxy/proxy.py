@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from typing import Optional
 from urllib.parse import unquote, urlsplit
 
 
@@ -10,14 +9,14 @@ class Proxy:
     Attributes:
         url (str): The URL as given, credentials included.
         server (str): The URL without credentials, as Playwright takes it.
-        username (Optional[str]): The decoded user name, if any.
-        password (Optional[str]): The decoded password, if any.
+        username (str | None): The decoded user name, if any.
+        password (str | None): The decoded password, if any.
     """
 
     url: str
     server: str
-    username: Optional[str] = None
-    password: Optional[str] = None
+    username: str | None = None
+    password: str | None = None
 
     @classmethod
     def from_url(cls, url: str) -> "Proxy":

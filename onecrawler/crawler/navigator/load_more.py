@@ -11,7 +11,6 @@ import asyncio
 import contextlib
 import logging
 from dataclasses import dataclass, field
-from typing import Optional
 from collections.abc import Awaitable, Callable
 from urllib.parse import urldefrag
 
@@ -46,8 +45,8 @@ async def load_more(
     read_items: Callable[[str], list[str]],
     max_clicks: int,
     wanted: int,
-    count: Optional[Callable[[list[str]], Awaitable[int]]] = None,
-    stop: Optional[asyncio.Event] = None,
+    count: Callable[[list[str]], Awaitable[int]] | None = None,
+    stop: asyncio.Event | None = None,
 ) -> Clicks:
     """Clicks ``xpath`` until ``wanted`` items count, a click adds none, or
     ``max_clicks`` is reached.

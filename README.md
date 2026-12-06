@@ -6,7 +6,7 @@
 
 ### Crawling hard? Not anymore.
 
-**Turn any website into clean text or structured data, fast.**
+**Say what you want from a site in plain words; Onecrawler finds the pages and returns clean text or your own typed data.**
 
 [![CI](https://github.com/sayedshaun/onecrawler/actions/workflows/ci.yml/badge.svg)](https://github.com/sayedshaun/onecrawler/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11--3.14-blue.svg)](https://www.python.org/downloads/)

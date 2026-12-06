@@ -1,13 +1,12 @@
 import datetime
-from typing import Optional
 from collections.abc import Callable, Sequence
 
 from .base import CONTENT_DATE_FIELDS, resolve_field
 
 
 def by_date(
-    start: Optional[str] = None,
-    end: Optional[str] = None,
+    start: str | None = None,
+    end: str | None = None,
     *,
     fields: Sequence[str] = CONTENT_DATE_FIELDS,
 ) -> Callable[[dict], bool]:
@@ -17,9 +16,9 @@ def by_date(
     ``date``). Items with no parseable date are excluded.
 
     Args:
-        start (Optional[str]): Inclusive lower bound, as ``YYYY-MM-DD``.
+        start (str | None): Inclusive lower bound, as ``YYYY-MM-DD``.
             No lower bound if omitted.
-        end (Optional[str]): Inclusive upper bound, as ``YYYY-MM-DD``.
+        end (str | None): Inclusive upper bound, as ``YYYY-MM-DD``.
             No upper bound if omitted.
         fields (Sequence[str]): Content-dict keys to check, in priority order.
 

@@ -1,7 +1,7 @@
 import asyncio
 import contextlib
 import logging
-from typing import Any, Optional
+from typing import Any
 from collections.abc import Awaitable, Callable
 
 logger = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ def _retry_after(response) -> float:
         return RETRY_AFTER
 
 
-OpenPage = Callable[[Optional[Any]], Awaitable[Any]]
+OpenPage = Callable[[Any | None], Awaitable[Any]]
 ClosePage = Callable[[Any], Awaitable[None]]
 Report = Callable[[Any, bool], None]
 
