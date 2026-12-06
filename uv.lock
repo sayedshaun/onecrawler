@@ -1265,7 +1265,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.6" },
     { name = "toml", marker = "extra == 'dev'", specifier = ">=0.10.2" },
     { name = "tqdm", specifier = ">=4.67.3" },
-    { name = "trafilatura", specifier = ">=2.0.0" },
+    { name = "trafilatura", specifier = ">=2.4.0" },
     { name = "typer", specifier = ">=0.29" },
 ]
 provides-extras = ["dev"]
