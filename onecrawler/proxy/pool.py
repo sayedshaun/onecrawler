@@ -6,7 +6,6 @@ from .proxy import Proxy
 
 logger = logging.getLogger(__name__)
 
-# Failures in a row after which a proxy is benched, and for how long.
 MAX_FAILURES = 3
 BENCH_SECONDS = 60.0
 
@@ -77,7 +76,7 @@ class ProxyPool:
             self._turn = (self._turn + 1) % len(self.proxies)
             if index in usable:
                 return self.proxies[index]
-        return self.proxies[usable[0]]  # unreachable: usable is not empty
+        return self.proxies[usable[0]]
 
     def succeeded(self, proxy: Optional[Proxy]) -> None:
         """Records a request through ``proxy`` that worked."""
@@ -88,10 +87,12 @@ class ProxyPool:
 
     def failed(self, proxy: Optional[Proxy]) -> None:
         """Records a request through ``proxy`` that failed; benches it after
-        ``max_failures`` failures in a row."""
+        ``max_failures`` failures in a row.
+
+        A pool of one proxy never benches it, as there is nothing to rotate to.
+        """
         index = self._index(proxy)
         if index is None or len(self.proxies) < 2:
-            # With one proxy there is nothing to rotate to.
             return
         self._failures[index] = self._failures.get(index, 0) + 1
         if self._failures[index] >= self.max_failures:
@@ -114,5 +115,5 @@ class ProxyPool:
         return True
 
     def _index(self, proxy: Optional[Proxy]) -> Optional[int]:
-        # By identity: two entries with the same server are still two slots.
+        """By identity, since two entries with the same server are still two slots."""
         return next((i for i, p in enumerate(self.proxies) if p is proxy), None)

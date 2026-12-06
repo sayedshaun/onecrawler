@@ -50,6 +50,11 @@ class CrawlerRuntime:
 
     A single instance is meant to be used for exactly one crawl; create a new
     ``CrawlerRuntime`` (via ``Crawler._create_runtime``) per crawl.
+
+    Under a navigator, "item" pages are kept as they are and "listing" pages are
+    planned; ``listing_pages`` keeps items only from those pages of the start listing,
+    counted along its next-page links and "load more" clicks. ``planned_by`` keeps the
+    navigator after the crawl falls back to following every link.
     """
 
     def __init__(
@@ -103,7 +108,6 @@ class CrawlerRuntime:
         self.settle = settle
         self.show_progress = show_progress
         self.attempts = max(attempts, 1)
-        # Follow only the start page's links, which is the first page read.
         self.start_page_only = start_page_only
         self._links_followed = False
 
@@ -113,14 +117,9 @@ class CrawlerRuntime:
         self.content_filter = content_filter
         self.keep_html = keep_html
         self.navigator = navigator
-        # The navigator stays here when the crawl falls back to following every link.
         self.planned_by = navigator
-        # With a navigator: keep items only from these pages of the start listing,
-        # counted along its next-page links and "load more" clicks.
         self.listing_pages = listing_pages
         self._page_numbers: dict[str, int] = {}
-        # What a queued URL is, under a navigator: "item" pages are kept as they
-        # are, "listing" pages are planned. The start page has no role.
         self._roles: dict[str, str] = {}
         self._fatal_error: Optional[BaseException] = None
         self._link_allowed_cache: dict = {}
@@ -244,8 +243,7 @@ class CrawlerRuntime:
         return allowed
 
     def _compute_link_allowed(self, link: str) -> bool:
-        # LinkSpider.parse() already restricts links to the same origin
-        # before they ever reach here, so no origin check is needed.
+        """Applies include/exclude; LinkSpider.parse() already checked origin."""
         if self.include_pattern and not wildcard_link_match(
             link, self.base_prefix, self.include_pattern
         ):
@@ -289,6 +287,8 @@ class CrawlerRuntime:
         self._link_allowed_cache.clear()
 
     async def _process_url(self, url: str, page):
+        """Reads ``url``, closing any page opened for a retry; the worker releases
+        ``page``."""
         loaded = await self._load(url, page)
         if isinstance(loaded, BaseException):
             await self._record_failure(
@@ -299,8 +299,6 @@ class CrawlerRuntime:
             await self._use_page(url, loaded)
         finally:
             if loaded is not page:
-                # A page opened for a retry; the pool's own page is released by the
-                # worker.
                 await close_quietly(loaded)
 
     async def _use_page(self, url: str, page):
@@ -399,10 +397,15 @@ class CrawlerRuntime:
         await self._schedule_links(links)
 
     async def _navigate(self, url: str, page):
-        """Keeps an item page; follows a listing page by the model's plan for it."""
+        """Keeps an item page; follows a listing page by the model's plan for it.
+
+        A listing is not scrolled under a page range, since scrolling an infinite list
+        would load its next pages into this one. With no plan for the start page, a
+        crawl limited to pages or a topic stops rather than follow every link, which
+        would bring the whole site. Items are scheduled before listings: they are the
+        results, the listings only lead to more.
+        """
         role = self._roles.get(url)
-        # Scrolling an infinite list loads its next pages into this one, and a page
-        # range counts this page as a single page.
         if self.human and (role == "item" or not self.listing_pages):
             await act_human_before_parse(page)
 
@@ -412,7 +415,6 @@ class CrawlerRuntime:
 
         number = self._page_numbers.get(url, 1)
         if self.listing_pages:
-            # Click through to the last page wanted, however many items that takes.
             visit = await self.navigator.visit(
                 page,
                 url,
@@ -430,10 +432,7 @@ class CrawlerRuntime:
                 stop=self.stop_event,
             )
         if visit is None or visit.kind == "other":
-            # Only the start page has no role: with no plan for it, the crawl would
-            # end there.
             if role is None and self.listing_pages:
-                # Every link would bring the whole site, not the pages asked for.
                 logger.error(
                     "No crawl plan for %s, so pages %d to %d of its list cannot be "
                     "found; stopping",
@@ -466,7 +465,6 @@ class CrawlerRuntime:
             await self._follow_page_range(url, visit, number)
             return
 
-        # Items go first: they are the results, the listings only lead to more.
         await self._schedule_with_role(visit.items, "item", priority=True)
         await self._schedule_with_role(visit.pages, "listing")
 
@@ -487,7 +485,6 @@ class CrawlerRuntime:
         if following > last:
             return
         if not visit.next_page:
-            # The list ends here, or goes on in a way the plan does not know.
             logger.warning(
                 'The list at %s shows no next page or "load more" after page %d, so '
                 "pages %d to %d cannot all be reached",
@@ -508,11 +505,11 @@ class CrawlerRuntime:
         await self._schedule_with_role(targets, "listing")
 
     async def _schedule_with_role(self, links, role: str, priority: bool = False):
+        """Queues ``links`` as ``role``; include/exclude apply to items only, so the
+        listings that lead to them are followed whatever their path."""
         for link in links:
             if self.stop_event.is_set():
                 break
-            # include/exclude choose which items to keep; the listings that lead to
-            # them are followed whatever their path.
             if role == "item" and not self._link_allowed(link):
                 continue
             self._roles.setdefault(link, role)
@@ -661,7 +658,6 @@ class Crawler(BaseEngine):
         self.settings = settings
         self.browser: Optional[GoogleChrome] = None
         self.reader: Optional[PageReader] = None
-        # One planning client per LLM, kept for every run of this crawler.
         self._planners: Dict[int, Tuple[LLM, ModelManager]] = {}
 
     async def start(self):
@@ -763,6 +759,8 @@ class Crawler(BaseEngine):
         filters: Optional[Callable[[dict], bool]],
         streaming: bool = False,
     ) -> Tuple[CrawlerRuntime, BrowserPool]:
+        """Builds the runtime, checking the scope again after reading the goal, since
+        pages the goal names change the cap."""
         check_scope(max_pages, follow, navigator, include_urls, exclude_urls)
         if navigator is not None and follow == "page":
             raise ValueError(
@@ -774,7 +772,6 @@ class Crawler(BaseEngine):
             goal = await read_goal(self._planner(navigator.llm), navigator)
             filters = _keep_dates(goal, filters)
         listing_pages = goal.pages
-        # The goal may have named pages, which change the cap.
         if listing_pages and navigator.pages is None:
             navigator = replace(navigator, pages=listing_pages)
         max_pages = check_scope(

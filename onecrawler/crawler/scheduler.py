@@ -36,7 +36,8 @@ class BFScheduler:
 
         Marking visited here — inside the scheduler lock — eliminates the
         TOCTOU window that existed when next() and mark_visited() were
-        separate operations. No two workers can ever dequeue the same URL.
+        separate operations. No two workers can ever dequeue the same URL. A URL
+        already visited by a redirect landing on it after it was queued is skipped.
 
         Returns:
             Optional[str]: The next URL, or None if queues are empty.
@@ -46,7 +47,6 @@ class BFScheduler:
             while self.priority or self.queue:
                 url = self.priority.popleft() if self.priority else self.queue.popleft()
                 self.in_queue.discard(url)
-                # Queued before a redirect landed on it; see mark_visited.
                 if url in self.visited:
                     continue
 

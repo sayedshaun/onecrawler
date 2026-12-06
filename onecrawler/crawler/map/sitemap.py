@@ -1,3 +1,10 @@
+"""Find a site's URLs from its sitemaps, or by crawling its HTML when it has none.
+
+Sitemaps are untrusted XML: parsing never resolves entities, loads a DTD, or reaches the
+network, to prevent XXE, and decompressed sitemaps are capped at 50 MB against gzip
+bombs.
+"""
+
 import asyncio
 import logging
 import re
@@ -23,10 +30,8 @@ from .helper import (
     normalize_url,
 )
 
-# URLs a sitemap run returns when no max_urls is given.
 DEFAULT_MAX_URLS = 500
 
-# Seconds between tries of a sitemap request that failed.
 RETRY_DELAY = 1
 
 SITEMAP_USER_AGENT = (
@@ -34,9 +39,6 @@ SITEMAP_USER_AGENT = (
     "+https://github.com/sayedshaun/onecrawler)"
 )
 
-# Sitemaps are untrusted, potentially attacker-controlled XML — disable entity
-# resolution/DTD loading to prevent XXE (local file disclosure via external
-# entities), and never allow network access from within a parse.
 _SAFE_XML_PARSER_KWARGS = dict(
     resolve_entities=False,
     no_network=True,
@@ -45,14 +47,8 @@ _SAFE_XML_PARSER_KWARGS = dict(
     huge_tree=False,
 )
 
-# Cap decompressed sitemap size to guard against gzip decompression bombs.
-_MAX_SITEMAP_DECOMPRESSED_SIZE = 50 * 1024 * 1024  # 50 MB
+_MAX_SITEMAP_DECOMPRESSED_SIZE = 50 * 1024 * 1024
 
-# When no post-parse filter can drop records unpredictably (robots.txt,
-# date range, include patterns), parse_all() can stop early once it has
-# collected this many times the requested limit, instead of always walking
-# the full sitemap tree. Covers the modest shrinkage from deduplication and
-# the is_xml_url/empty-record filters that always run.
 _SITEMAP_LIMIT_OVERFETCH_FACTOR = 3
 
 
@@ -107,7 +103,7 @@ class HTTPClient:
 
     async def __aenter__(self):
         self._session = AsyncSession(
-            impersonate="chrome136",  # impersonate latest Chrome TLS fingerprint
+            impersonate="chrome136",
             timeout=self.timeout,
         )
         return self
@@ -235,6 +231,9 @@ class RobotsParser:
     async def is_allowed(self, url: str, base_url: str) -> bool:
         """Checks if a URL is allowed by robots.txt.
 
+        The fetch is locked per robots.txt because callers fan this out with
+        asyncio.gather, and each would otherwise miss the cache and fetch it again.
+
         Args:
             url (str): The URL to check.
             base_url (str): The base site URL.
@@ -245,10 +244,6 @@ class RobotsParser:
         robots_url = urljoin(base_url, "/robots.txt")
 
         if robots_url not in self._parser_cache:
-            # is_allowed() is typically fanned out across many records at
-            # once via asyncio.gather. Without this lock, every concurrent
-            # caller sees the cache miss before any of them populates it,
-            # and each fires its own redundant robots.txt fetch.
             lock = self._fetch_locks.setdefault(robots_url, asyncio.Lock())
             async with lock:
                 if robots_url not in self._parser_cache:
@@ -289,6 +284,9 @@ class SitemapParser:
     ) -> Tuple[List[URLRecord], List[str]]:
         """Iteratively parses sitemaps, following nested index links.
 
+        The target is checked as each fetch completes, not per batch, because one index
+        can fan out to thousands of sibling sitemaps.
+
         Args:
             sitemap_urls (List[str]): Initial sitemap URLs to parse.
             target_count (Optional[int]): If set, stop traversing once at least
@@ -325,11 +323,6 @@ class SitemapParser:
             pending = {asyncio.ensure_future(self._parse_one(url)) for url in batch}
             target_reached = False
 
-            # A sitemap index can fan out to many siblings in a single batch
-            # (e.g. one file per day for years). Check the running total as
-            # each fetch completes rather than waiting for asyncio.gather to
-            # finish the whole batch, so a small target_count can cut a wide
-            # batch short too, not just a deep chain of nested indexes.
             while pending:
                 done, pending = await asyncio.wait(
                     pending, return_when=asyncio.FIRST_COMPLETED
@@ -344,10 +337,6 @@ class SitemapParser:
                     if records and on_records is not None:
                         on_records(len(records))
 
-                    # child_sitemaps only ever contains <loc> entries pulled
-                    # from <sitemap> elements inside a <sitemapindex> — they
-                    # are sitemaps by schema regardless of URL extension, so
-                    # re-queue all of them.
                     if self.follow_index:
                         for child_url in child_sitemaps:
                             if child_url not in self._visited_sitemaps:
@@ -597,7 +586,6 @@ class SiteMap:
         if not lastmod:
             return None
         s = lastmod.strip()
-        # Slice candidates from longest to shortest to avoid partial matches
         slice_fmts = [
             (19, "%Y-%m-%dT%H:%M:%S"),
             (10, "%Y-%m-%d"),
@@ -624,6 +612,9 @@ class SiteMap:
         strict_dates: bool = False,
     ) -> List[str]:
         """Finds the site's URLs.
+
+        Without a date or include filter, sitemap parsing stops at three times
+        max_urls, which leaves room for deduplication and robots.txt to drop some.
 
         Args:
             url: The site, or any page of it.
@@ -700,15 +691,6 @@ class SiteMap:
                 if sitemap_urls:
                     strategies_used.append("sitemap_xml")
 
-                    # Only let parse_all() stop early when no downstream filter
-                    # can unpredictably drop a large fraction of records — those
-                    # filters run after this point and could otherwise leave us
-                    # under the requested limit despite more URLs being available.
-                    # robots.txt disallow rules are excluded from this check: they
-                    # typically remove a small, roughly uniform slice of a site's
-                    # URL space (unlike a narrow date range or include pattern,
-                    # which can trivially drop the vast majority of records), so
-                    # the overfetch margin below is expected to absorb them too.
                     filters_may_shrink_results = (
                         start_date is not None
                         or end_date is not None
@@ -737,8 +719,6 @@ class SiteMap:
                     crawl_records = await crawler.crawl(base_url, on_record=_bump)
                     all_records.extend(crawl_records)
 
-                # Respect robots.txt for sitemap-sourced URLs too (the HTML crawl
-                # fallback above already gates each fetch as it happens).
                 if self.respect_robots and all_records:
                     allowed_flags = await asyncio.gather(
                         *(robots.is_allowed(rec.url, base_url) for rec in all_records)

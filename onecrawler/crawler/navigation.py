@@ -6,7 +6,10 @@ logger = logging.getLogger(__name__)
 
 
 async def goto(page, *args, settle: float = 0, **kwargs):
-    """Loads a page, then waits ``settle`` seconds for its scripts to fill it in."""
+    """Loads a page, then waits ``settle`` seconds for its scripts to fill it in.
+
+    The wait is best-effort: it never fails the navigation.
+    """
     navigation = asyncio.create_task(page.goto(*args, **kwargs))
     try:
         response = await navigation
@@ -16,8 +19,6 @@ async def goto(page, *args, settle: float = 0, **kwargs):
             await navigation
         raise
 
-    # Give client-side/JS-rendered content time to hydrate before the caller
-    # captures the page. Best-effort: never fail navigation over the wait.
     if settle and settle > 0:
         with contextlib.suppress(Exception):
             await page.wait_for_timeout(settle * 1000)

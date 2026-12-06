@@ -170,11 +170,9 @@ def extract(
                             failed += record.get("error") is not None
                             display.advance(_line(record))
         except LLMConfigurationError as exc:
-            # The provider refusing the key, model or URL fails every page alike.
             error(str(exc))
             raise CommandFailed() from exc
         except ValueError as exc:
-            # A line of the pages file that is not a JSON object.
             error(str(exc))
             raise CommandFailed() from exc
         finally:

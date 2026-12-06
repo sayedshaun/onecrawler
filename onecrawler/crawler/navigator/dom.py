@@ -4,6 +4,11 @@ The model reads a skeleton: the page cut down to tags, ids, classes and links, w
 chrome dropped first, since on a news site the menu alone can fill a model's budget
 before the first story. Its XPath then runs leniently, because a small model gets the
 structure right more often than the syntax.
+
+A header or footer inside an article or main is the content's own and stays, and
+navigation is kept, as a pagination bar is often a ``<nav>``. ``RUN_SHOWN`` like
+siblings in a row are enough to write an XPath for them, and leave the budget for what
+follows them, such as the pager under a long list.
 """
 
 import re
@@ -13,9 +18,6 @@ from urllib.parse import urldefrag, urljoin, urlparse
 import lxml.html
 from lxml import etree
 
-# What never holds the content: code, styling, hidden elements and site-wide chrome.
-# A header or footer inside an article or main is the content's own and stays.
-# Navigation is kept: a pagination bar is often a <nav>.
 _DROP = " | ".join(
     [
         "//script",
@@ -35,7 +37,6 @@ _DROP = " | ".join(
     ]
 )
 
-# Attributes an XPath may name, or that tell a link or button apart.
 _KEEP = {
     "id",
     "class",
@@ -52,21 +53,23 @@ _KEEP = {
 TEXT_LIMIT = 40
 ATTRIBUTE_LIMIT = 80
 
-# Like siblings in a row (menu entries, cards) the model sees before the rest are
-# summed up: enough to write an XPath for them, and the budget is left for what follows
-# them, such as the pager under a long list.
 RUN_SHOWN = 4
 
 
 def parse(html: str) -> etree._Element:
-    # Encoded first: lxml refuses a str that carries an XML encoding declaration.
+    """Parses ``html`` as bytes, since lxml refuses a str with an encoding
+    declaration."""
     return lxml.html.document_fromstring(
         html.encode("utf-8"), parser=lxml.html.HTMLParser(encoding="utf-8")
     )
 
 
 def skeleton(html: str, budget: int) -> str:
-    """Returns ``html`` reduced to its structure, at most ``budget`` characters."""
+    """Returns ``html`` reduced to its structure, at most ``budget`` characters.
+
+    When too long, the main content comes first, so what is cut is the chrome around it
+    rather than the end of the list and its pager.
+    """
     tree = parse(html)
     for node in tree.xpath(_DROP):
         _remove(node)
@@ -86,8 +89,6 @@ def skeleton(html: str, budget: int) -> str:
 
     text = _html(tree)
     if len(text) > budget:
-        # Too long: the page's main content first, so what is cut is the chrome
-        # around it rather than the end of the list and its pager.
         main = tree.xpath("//main | //*[@role='main']")
         if main:
             first = _html(main[0])
@@ -100,12 +101,10 @@ def _html(element) -> str:
     return " ".join(etree.tostring(element, encoding="unicode", method="html").split())
 
 
-# What makes an element worth showing even with no text: a way to move on.
 _ACTIVE = {"a", "button", "input", "select", "link"}
 
 
 def _drop_empty(tree) -> None:
-    # Icons, spacers and backgrounds: no text, nothing to click.
     for element in reversed(list(tree.iter(etree.Element))):
         if element.tag in ("html", "body") or element.getparent() is None:
             continue
@@ -134,8 +133,8 @@ def _collapse_runs(tree) -> None:
 
 
 def _signature(element) -> tuple:
-    # Numbered classes (menu-item-1234, post-98) tell like items apart; they are not
-    # what makes them alike.
+    """Tag and classes, leaving out numbered classes (post-98), which tell like items
+    apart."""
     classes = element.get("class", "").split()
     return (element.tag, tuple(sorted(c for c in classes if not _DIGIT.search(c))))
 
@@ -144,7 +143,7 @@ _DIGIT = re.compile(r"\d")
 
 
 def _remove(node) -> None:
-    # Keeps the text that follows the node, which belongs to its parent.
+    """Removes ``node`` but keeps its tail, which belongs to its parent."""
     parent = node.getparent()
     if parent is None:
         return
@@ -178,18 +177,17 @@ def find(tree: etree._Element, xpath: str) -> list:
 def attempts(xpath: str) -> Iterable[str]:
     """``xpath``, with each class read as a whole class name, then as written.
 
+    Whole class names come first, as ``contains(@class, 'age')`` also matches "pagetop".
     A path that still matches nothing goes back to the model to fix; it is not guessed
     at here.
     """
     xpath = xpath.strip()
-    # Whole class names first: contains(@class, 'age') would also match "pagetop".
     for path in dict.fromkeys([_class_as_token(xpath), xpath]):
         yield path
         if not path.startswith(("/", ".", "(")):
             yield "//" + path
 
 
-# Plain raw strings: docformatter mistakes adjacent triple-quoted ones for a docstring.
 _CLASS_NAME = re.compile(
     r"@class\s*=\s*([\"'])([^\s\"']+)\1"
     r"|contains\(\s*@class\s*,\s*([\"'])([^\s\"']+)\3\s*\)"
@@ -197,9 +195,11 @@ _CLASS_NAME = re.compile(
 
 
 def _class_as_token(xpath: str) -> str:
-    # One class among an element's classes, whole: [@class='card'] matches only an
-    # element whose whole class list is "card", and contains(@class, 'card') also
-    # matches "postcard".
+    """Reads each class as one whole class among an element's classes.
+
+    ``[@class='card']`` misses an element with other classes too, and ``contains(@class,
+    'card')`` also matches "postcard".
+    """
     return _CLASS_NAME.sub(
         lambda m: (
             f"contains(concat(' ', normalize-space(@class), ' '), ' {m[2] or m[4]} ')"
@@ -217,8 +217,8 @@ def _xpath(tree, xpath: str) -> list:
 
 
 def _innermost(found: list) -> list:
-    # contains(@class, 'lead') also matches a "lead_all" wrapper around every lead
-    # item; a match holding other matches is a wrapper, not an item.
+    """Drops matches holding other matches: ``contains(@class, 'lead')`` also matches a
+    "lead_all" wrapper around every lead item."""
     elements = {f for f in found if isinstance(f, etree._Element)}
     return [
         f
@@ -250,10 +250,10 @@ def place_of(match, limit: int = 60) -> str:
 
 
 def _heading_over(match, limit: int) -> str:
-    # The nearest heading before the match or one of its blocks, at the same level:
-    # a list's title sits beside the list, alone or in a wrapper of its own. The title
-    # of an item before this one comes with that item's link, so it is not taken for
-    # the list's.
+    """The nearest heading before the match or one of its blocks, at the same level.
+
+    A list's title sits beside the list, alone or in a wrapper of its own.
+    """
     for node in (match, *match.iterancestors()):
         for sibling in node.itersiblings(preceding=True):
             heading = _heading_in(sibling)
@@ -263,7 +263,10 @@ def _heading_over(match, limit: int) -> str:
 
 
 def _heading_in(element):
-    # An empty heading is a layout slot, not a title.
+    """The heading in ``element``, skipping empty ones, which are layout slots.
+
+    An element holding a link is an earlier item, whose title is not the list's.
+    """
     if not isinstance(element.tag, str):
         return None
     if element.tag in _HEADINGS:
@@ -291,12 +294,13 @@ def link_urls(found: list, base: str) -> List[str]:
 
 
 def _href(match) -> str:
+    """The match's href, or its link's, looking up too, as a story card is often wrapped
+    in its link."""
     if not isinstance(match, etree._Element):
         return str(match)
     if match.get("href"):
         return match.get("href")
     link = next((a for a in match.iter("a") if a.get("href")), None)
     if link is None:
-        # A story card is often wrapped in its link rather than holding it.
         link = next((a for a in match.iterancestors("a") if a.get("href")), None)
     return link.get("href") if link is not None else ""

@@ -10,7 +10,6 @@ from .model import ModelManager
 
 logger = logging.getLogger(__name__)
 
-# Statuses no retry can fix: a wrong key, a key without access, a wrong model or URL.
 _CONFIGURATION_STATUSES = {401, 403, 404}
 
 

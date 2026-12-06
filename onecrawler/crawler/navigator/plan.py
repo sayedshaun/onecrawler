@@ -1,4 +1,7 @@
-"""The model's plan for crawling one kind of page, and what it finds on a page."""
+"""The model's plan for crawling one kind of page, and what it finds on a page.
+
+A page with fewer than ``MIN_ITEMS`` item links is not the listing a plan was made for.
+"""
 
 from dataclasses import dataclass, field
 from typing import Callable, List, Literal, Tuple
@@ -9,7 +12,6 @@ from .dom import find, link_urls, parse, place_of, text_of
 
 _REL_NEXT = "//link[@rel='next'] | //a[@rel='next']"
 
-# Fewer item links than this and a page is not the listing a plan was made for.
 MIN_ITEMS = 2
 
 
@@ -46,7 +48,11 @@ class PageLinks:
 def read_links(
     plan: NavigationPlan, html: str, url: str, same_site: Callable[[str], bool]
 ) -> PageLinks:
-    """Runs ``plan``'s XPath on ``html``, keeping links ``same_site`` accepts."""
+    """Runs ``plan``'s XPath on ``html``, keeping links ``same_site`` accepts.
+
+    Without a next-page XPath, the page's own rel="next" is used, where CMSs name the
+    next page of a list.
+    """
     tree = parse(html)
 
     def links(xpath: str) -> List[str]:
@@ -56,8 +62,6 @@ def read_links(
 
     items = links(plan.item_links)
     item_set = set(items)
-    # Without one from the model, the page's own rel="next", where CMSs name the
-    # next page of a list.
     next_page = links(plan.next_page) if plan.next_page.strip() else links(_REL_NEXT)
     return PageLinks(
         items=items,

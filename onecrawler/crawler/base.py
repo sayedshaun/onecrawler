@@ -15,9 +15,12 @@ class BaseEngine(ABC):
     """
 
     def __init__(self):
-        """Initializes the BaseEngine."""
+        """Initializes the BaseEngine.
+
+        The logger is named for the subclass's module so the onecrawler logger's
+        handlers see it.
+        """
         self._closed: bool = True
-        # Under the class's module, so the onecrawler logger's handlers see it.
         self.logger = logging.getLogger(self.__class__.__module__)
 
     async def __aenter__(self):

@@ -4,7 +4,6 @@ from typing import Any, Literal, Optional
 
 PROVIDERS = ("openai", "google", "ollama", "anthropic")
 
-# Read when no api_key is given, so a key need not be written into code.
 API_KEY_VARIABLE = "ONECRAWLER_API_KEY"
 
 

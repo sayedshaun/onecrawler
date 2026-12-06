@@ -62,7 +62,7 @@ def normalize_url(url: str) -> str:
             p.path.rstrip("/") or "/",
             p.params,
             p.query,
-            "",  # drop fragment
+            "",
         )
     )
     return normalized

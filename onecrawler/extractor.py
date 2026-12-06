@@ -21,7 +21,6 @@ logger = logging.getLogger(__name__)
 
 Pages = Union[str, Path, Iterable[dict]]
 
-# What a saved page already says about itself, kept in its new result.
 _KEPT_KEYS = ("title", "author", "date", "content")
 
 

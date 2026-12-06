@@ -13,7 +13,6 @@ class _DefaultCap(int):
     ``50`` passed on purpose can be told apart from it."""
 
 
-# Pages a crawl keeps when no max_pages is given, and the cap that means none.
 DEFAULT_MAX_PAGES = _DefaultCap(50)
 NO_LIMIT = sys.maxsize
 

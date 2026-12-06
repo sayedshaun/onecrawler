@@ -40,6 +40,7 @@ class Sink:
         return self._stream is sys.stdout
 
     def write(self, item: Any) -> None:
+        """Writes ``item``, flushing each line so a reader on a pipe sees it at once."""
         self.count += 1
         if self._stream is None:
             return
@@ -49,7 +50,6 @@ class Sink:
 
         line = item if isinstance(item, str) else json.dumps(item, ensure_ascii=False)
         self._stream.write(line + "\n")
-        # Flushed per item so a reader on a pipe sees each one as it lands.
         self._stream.flush()
 
     def close(self) -> None:

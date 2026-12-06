@@ -14,10 +14,10 @@ def _being_cancelled() -> bool:
 
     Workers are only cancelled when a crawl shuts down, often after Ctrl-C has already
     taken the browser down; a replacement page would fail to open and set off two
-    minutes of retry warnings for a slot nobody will use again.
+    minutes of retry warnings for a slot nobody will use again. On Python 3.10, which
+    lacks Task.cancelling(), this is always False.
     """
     task = asyncio.current_task()
-    # Task.cancelling() arrived in Python 3.11; on 3.10 every release replenishes.
     cancelling = getattr(task, "cancelling", None)
     return cancelling is not None and cancelling() > 0
 

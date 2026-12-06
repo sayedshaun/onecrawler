@@ -1,3 +1,9 @@
+"""Crawl and scrape settings.
+
+``MAX_TIMEOUT`` is the most seconds a page load may take; a larger timeout is read as
+milliseconds.
+"""
+
 from dataclasses import dataclass, field
 from typing import List, Literal, Optional, Type
 
@@ -9,7 +15,6 @@ from .llm import LLM
 
 CONTENTS = ("article", "page")
 
-# Seconds a page load may take, at most; a larger value is a timeout in milliseconds.
 MAX_TIMEOUT = 600
 
 

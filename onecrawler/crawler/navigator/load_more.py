@@ -4,6 +4,7 @@ A click counts only by its effect: new item links on the same page. A control th
 navigates away is a link, not a "load more". When a click adds nothing, or the control
 is gone, the page is scrolled to the bottom, since many lists load the rest as they
 scroll; only when that brings nothing either has the list nothing left to load.
+``SETTLE_SECONDS`` gives a click's request time to land and the page to draw the items.
 """
 
 import asyncio
@@ -17,7 +18,6 @@ from .dom import attempts
 
 logger = logging.getLogger(__name__)
 
-# Time for the click's request to land and the page to draw the new items.
 SETTLE_SECONDS = 1.5
 CLICK_TIMEOUT_MS = 5000
 SCROLLS = 2

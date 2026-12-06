@@ -19,7 +19,8 @@ async def extract_url_from_current_page(
 
     Navigates to the specified URL using a browser, extracts all anchor tags,
     filters them based on domain and patterns, and optionally uses AI
-    classification.
+    classification. Links are judged against the URL the page landed on, since a
+    redirect (bare domain to www, http to https) moves the site they belong to.
 
     Args:
         url (str): The URL of the page to parse.
@@ -56,9 +57,6 @@ async def extract_url_from_current_page(
 
         logger.debug(f"Found {len(hrefs)} anchor elements")
 
-        # The page may have landed somewhere else (a bare domain redirecting to
-        # www, http to https); its links belong to where it landed, not to where
-        # the navigation was aimed.
         landed_url = page.url or url
         parsed_base = urlparse(landed_url)
         base_domain = parsed_base.netloc

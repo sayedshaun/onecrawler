@@ -19,7 +19,6 @@ from ..scraper.genai.model import ModelManager
 
 logger = logging.getLogger(__name__)
 
-# Tries at reading the goal before the crawl gives up on it.
 ATTEMPTS = 2
 
 SYSTEM_PROMPT = """You turn what a person wants from a web crawl into fields. A crawler

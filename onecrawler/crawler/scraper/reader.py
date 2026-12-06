@@ -60,7 +60,6 @@ class PageReader:
         self._page_options = htm.ConversionOptions(
             heading_style="atx",
             bullets="-",
-            # The title is a key of its own; a front-matter block would repeat it.
             extract_metadata=False,
             exclude_selectors=HIDDEN_SELECTORS + selectors,
             **(WITHOUT_LINKS if settings.strip_links else {}),
@@ -103,12 +102,12 @@ class PageReader:
 
     async def extract(self, text: str) -> Optional[BaseModel]:
         """The LLM's reply to ``text`` as a schema instance, trying ``attempts`` times,
-        or None when no reply fit."""
-        prompt = PAGE_PROMPT.format(
-            # A literal closing tag would end the fence early, leaving the rest of the
-            # page outside it.
-            markdown=text.replace("</page>", "</ page>")
-        )
+        or None when no reply fit.
+
+        A literal ``</page>`` in the text is broken up, since it would end the fence
+        early and leave the rest of the page outside it.
+        """
+        prompt = PAGE_PROMPT.format(markdown=text.replace("</page>", "</ page>"))
         schema = self.model.schema
         for attempt in range(1, self.settings.attempts + 1):
             reply = await ask(self.model, prompt, schema, SYSTEM_PROMPT)
