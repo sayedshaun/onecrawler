@@ -8,7 +8,6 @@ bombs.
 import asyncio
 import logging
 import re
-import warnings
 import zlib
 from datetime import date
 from typing import Callable, List, Optional, Tuple
@@ -29,6 +28,8 @@ from .helper import (
     is_xml_url,
     normalize_url,
 )
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_URLS = 500
 
@@ -148,24 +149,24 @@ class HTTPClient:
                         try:
                             data = _safe_gzip_decompress(data)
                         except Exception:
-                            pass
+                            logger.debug(f"Not gzip, using as is: {url}")
                     return data
 
                 elif resp.status_code == 404:
                     return None
 
                 elif resp.status_code in (403, 429):
-                    warnings.warn(
+                    logger.warning(
                         f"HTTP {resp.status_code} for {url} (attempt {attempt}) — "
                         f"Cf-Mitigated: {resp.headers.get('Cf-Mitigated', 'none')}"
                     )
 
             except asyncio.TimeoutError:
                 self.proxy_pool.failed(proxy)
-                warnings.warn(f"Timeout for {url} (attempt {attempt})")
+                logger.warning(f"Timeout for {url} (attempt {attempt})")
             except Exception as e:
                 self.proxy_pool.failed(proxy)
-                warnings.warn(f"Unexpected error for {url}: {e} (attempt {attempt})")
+                logger.warning(f"Unexpected error for {url}: {e} (attempt {attempt})")
 
             if attempt < self.max_retries:
                 await asyncio.sleep(self.retry_delay * attempt)
@@ -362,17 +363,17 @@ class SitemapParser:
             return [], []
         self._visited_sitemaps.add(url)
 
-        logging.info(f"[sitemap] Fetching: {url}")
+        logger.info(f"[sitemap] Fetching: {url}")
 
         async with self._semaphore:
             data = await self.client.get(url)
 
         if not data:
-            logging.warning(f"[sitemap] No data returned for: {url}")
+            logger.warning(f"[sitemap] No data returned for: {url}")
             return [], []
 
         records, children = self._parse_xml(data, source=url)
-        logging.info(
+        logger.info(
             f"[sitemap] {url} → {len(records)} URLs, {len(children)} child sitemaps"
         )
         return records, children
@@ -388,7 +389,7 @@ class SitemapParser:
             )
             root = etree.fromstring(data, parser=parser)
         except etree.XMLSyntaxError as e:
-            logging.warning(f"XML parse error for {source}: {e}")
+            logger.warning(f"XML parse error for {source}: {e}")
             return self._regex_extract(data, source), child_sitemaps
 
         def local(el) -> str:
@@ -729,7 +730,7 @@ class SiteMap:
         finally:
             pbar.close()
 
-        logging.info(f"Strategies used: {strategies_used}")
+        logger.info(f"Strategies used: {strategies_used}")
 
         if start_date is not None or end_date is not None:
             filtered: list[URLRecord] = []
