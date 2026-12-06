@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 from onecrawler import LLMConfigurationError
 from onecrawler.cli import app
 from onecrawler.cli import extract as cli
+from onecrawler.crawler.scraper.reader import NO_ANSWER, new_result
 
 runner = CliRunner()
 
@@ -31,8 +32,8 @@ class FakeExtractor:
     error: Exception = None
     seen = None
 
-    def __init__(self, settings, concurrency, max_retries):
-        FakeExtractor.seen = (settings, concurrency, max_retries)
+    def __init__(self, settings):
+        FakeExtractor.seen = settings
 
     async def __aenter__(self):
         return self
@@ -43,13 +44,13 @@ class FakeExtractor:
     async def stream(self, pages):
         if FakeExtractor.error is not None:
             raise FakeExtractor.error
-        schema = FakeExtractor.seen[0].output_schema
+        schema = FakeExtractor.seen.schema
         for line in filter(str.strip, pages.read_text().splitlines()):
             url = json.loads(line)["url"]
             if url in FakeExtractor.fail:
-                yield {"url": url, "error": "the model gave no usable answer"}
+                yield new_result(url, error=NO_ANSWER)
             else:
-                yield {"url": url, "result": schema(title=url)}
+                yield new_result(url, data=schema(title=url))
 
 
 @pytest.fixture(autouse=True)
@@ -90,8 +91,8 @@ class TestExtract:
 
         assert result.exit_code == 0, result.output
         assert [json.loads(line) for line in out.read_text().splitlines()] == [
-            {"url": "a", "result": {"title": "a"}},
-            {"url": "b", "result": {"title": "b"}},
+            new_result("a", data={"title": "a"}),
+            new_result("b", data={"title": "b"}),
         ]
         assert "2 of 2 pages extracted" in result.output
 
@@ -110,12 +111,36 @@ class TestExtract:
             "3",
         )
 
-        settings, concurrency, retries = FakeExtractor.seen
-        assert settings.provider == "ollama"
-        assert settings.base_url == "http://localhost:11434"
-        assert settings.provider_kwargs == {"temperature": 0.0}
-        assert settings.output_schema.__name__ == "Article"
-        assert (concurrency, retries) == (1, 3)
+        settings = FakeExtractor.seen
+        assert settings.llm.name == "m"
+        assert settings.llm.provider == "ollama"
+        assert settings.llm.base_url == "http://localhost:11434"
+        assert settings.llm.options == {"temperature": 0.0}
+        assert settings.schema.__name__ == "Article"
+        assert settings.content == "article"
+        assert (settings.concurrency, settings.retries) == (1, 3)
+
+    def test_defaults(self, files):
+        invoke(files)
+
+        settings = FakeExtractor.seen
+        assert settings.llm.provider == "openai"
+        assert settings.llm.options is None
+        assert (settings.concurrency, settings.retries) == (2, 1)
+        assert settings.llm.timeout == 120
+
+    def test_content_and_model_timeout_are_passed_on(self, files):
+        invoke(files, "--content", "page", "-t", "60")
+
+        assert FakeExtractor.seen.content == "page"
+        assert FakeExtractor.seen.llm.timeout == 60
+
+    def test_retries_can_be_none(self, files):
+        assert invoke(files, "--retries", "0").exit_code == 0
+        assert FakeExtractor.seen.retries == 0
+
+    def test_retries_cannot_be_negative(self, files):
+        assert invoke(files, "--retries", "-1").exit_code == 2
 
     def test_failed_pages_are_saved_with_a_warning(self, files):
         FakeExtractor.fail = {"b"}
@@ -123,7 +148,7 @@ class TestExtract:
         result = invoke(files, "--json")
 
         assert result.exit_code == 0
-        assert '"error": "the model gave no usable answer"' in result.output
+        assert json.dumps(NO_ANSWER) in result.output
         assert "1 of 2 pages extracted" in result.output
         assert "1 failed" in result.output
 

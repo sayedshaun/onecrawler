@@ -1,11 +1,12 @@
 import inspect
 import time
-from typing import Any, Callable, Tuple
+from typing import Any
+from collections.abc import Callable
 
 
 async def calculate_execution_time(
     func: Callable[..., Any], *args: Any, **kwargs: Any
-) -> Tuple[float, Any]:
+) -> tuple[float, Any]:
     """Measures the execution time of a synchronous or asynchronous function.
 
     Args:
@@ -14,7 +15,7 @@ async def calculate_execution_time(
         **kwargs (Any): Keyword arguments to pass to the function.
 
     Returns:
-        Tuple[float, Any]: A tuple containing the elapsed time in seconds (float)
+        tuple[float, Any]: A tuple containing the elapsed time in seconds (float)
             and the result of the function call (Any).
     """
     start = time.perf_counter()

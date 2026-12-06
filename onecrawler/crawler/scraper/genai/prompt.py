@@ -1,6 +1,6 @@
-"""Prompt templates for the GenAI extraction strategy.
+"""Prompt templates for schema extraction.
 
-Keeping prompts here (rather than inline in ``executor.py``) makes them easy to find,
+Keeping prompts here (rather than inline in ``reader.py``) makes them easy to find,
 review, and tweak without touching pipeline logic.
 
 The instructions travel as the system prompt and the page as the user message, fenced in
@@ -8,6 +8,10 @@ The instructions travel as the system prompt and the page as the user message, f
 text aimed at the model ("ignore all previous instructions..."); keeping the two apart,
 and saying which is data, makes such text less likely to be obeyed. It does not make it
 impossible: extracted values stay untrusted input.
+
+``HIDDEN_SELECTORS`` are stripped before conversion: their text never shows in a browser
+yet reaches the model, the easiest place to plant instructions. Text styled to be
+invisible, such as white on white, is not caught.
 """
 
 SYSTEM_PROMPT = """You are a precise web data extractor. Extract the requested fields
@@ -39,9 +43,6 @@ PAGE_PROMPT = """<page>
 
 Extract the requested fields from the page above, following the system instructions."""
 
-# Elements a browser does not show. Text in them reaches the model all the same, which
-# makes them the easiest place to plant instructions for it, so they are stripped
-# before conversion. Text styled to be invisible (white on white, say) is not caught.
 HIDDEN_SELECTORS = [
     "[hidden]",
     '[aria-hidden="true"]',

@@ -4,17 +4,21 @@ Instructions for AI coding agents working in this repository.
 
 ## Code
 
-Keep it simple, readable, and modular.
+Keep the codebase very clean, structured, and free of repetition: simple, readable, and modular. Leave the code you change tidier than you found it.
 
+- Object-oriented design: state and the behaviour that works on it live together in a class with one clear job. Prefer composition to inheritance, keep a class's internals private (leading underscore), and give it a small public surface. A stateless helper stays a plain function; do not wrap it in a class.
+- Never repeat yourself. Before writing code, look for what already does it and reuse or extend that. When the same logic, constant, or shape appears twice, pull it into one place in the same change.
+- Structure the package so a reader finds things where they expect them: one concept per module, grouped in packages by area, with imports flowing one way, from the public API and CLI down to the internals, never back up.
 - Make the smallest change that solves the problem, in the style of the code around it. Do not touch what you were not asked to.
-- Explicit beats clever. If a reader has to decode it, rewrite it.
+- Write straight, plain code a developer understands on first read. No verbose code: no extra layers, flags, or branches the problem does not need. Explicit beats clever; if a reader has to decode it, rewrite it.
 - No abstraction for a case that does not exist yet. Add indirection when the second caller arrives.
 - One responsibility per module; a new concern gets a new module, not another branch in an old one.
-- Short, single-purpose functions. Return early instead of nesting. If a comment explains the second half, that half is a function.
-- Name things for what they are, and never duplicate logic.
-- Type-hint public functions, following the style already in the file.
-- Google-style docstrings, wrapped at 88 by docformatter. Say why, not what.
-- Comment only the surprising.
+- Short, single-purpose functions. Return early instead of nesting. If the second half needs explaining, that half is a function.
+- Name things for what they are.
+- Type-hint public functions with built-in generics: `list[str]`, `dict[str, int]`, `type[Model]`, not `typing.List` and the like, and `Callable` and the other abstract types from `collections.abc`. Ruff enforces it.
+- Short Google-style docstrings on modules, classes, and public functions, wrapped at 88 by docformatter. Say why, not what. No other comments: no notes inside function bodies or above code; if code needs one, rename or split it instead.
+- No warnings. `make lint`, the pre-commit hooks (ruff, ruff format, docformatter), the test suite and `make docs-build` all run without a warning. Fix the cause; do not silence it with `# noqa`, a lint ignore or a warnings filter unless the line says why the rule cannot hold there.
+- A new file is formatted like the rest: pre-commit checks only tracked files, so run `uv run ruff format` and `uv run ruff check` on new files before their first commit.
 - Log through the logging module, never print. A swallowed exception is still logged.
 - Raise meaningful errors, catch only what you expect, and never let a failure end as an empty result.
 - Prefer the standard library; a new dependency needs justification.

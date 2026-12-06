@@ -1,24 +1,27 @@
 """Clicking a page's "load more" control until it stops bringing new items.
 
 A click counts only by its effect: new item links on the same page. A control that
-navigates away is a link, not a "load more", and one that adds nothing has nothing left
-to load. Both end the clicking.
+navigates away is a link, not a "load more". When a click adds nothing, or the control
+is gone, the page is scrolled to the bottom, since many lists load the rest as they
+scroll; only when that brings nothing either has the list nothing left to load.
+``SETTLE_SECONDS`` gives a click's request time to land and the page to draw the items.
 """
 
 import asyncio
 import contextlib
 import logging
 from dataclasses import dataclass, field
-from typing import Callable, List
+from typing import Optional
+from collections.abc import Awaitable, Callable
 from urllib.parse import urldefrag
 
 from .dom import attempts
 
 logger = logging.getLogger(__name__)
 
-# Time for the click's request to land and the page to draw the new items.
 SETTLE_SECONDS = 1.5
 CLICK_TIMEOUT_MS = 5000
+SCROLLS = 2
 
 
 @dataclass
@@ -29,8 +32,8 @@ class Clicks:
     those the n-th click added: page n + 1 of the list.
     """
 
-    items: List[str]
-    batches: List[List[str]] = field(default_factory=list)
+    items: list[str]
+    batches: list[list[str]] = field(default_factory=list)
     clicks: int = 0
     left_page: str = ""
     added_nothing: bool = False
@@ -40,38 +43,71 @@ async def load_more(
     page,
     url: str,
     xpath: str,
-    read_items: Callable[[str], List[str]],
+    read_items: Callable[[str], list[str]],
     max_clicks: int,
     wanted: int,
+    count: Optional[Callable[[list[str]], Awaitable[int]]] = None,
+    stop: Optional[asyncio.Event] = None,
 ) -> Clicks:
-    """Clicks ``xpath`` until ``wanted`` item links are on the page, a click adds none,
-    or ``max_clicks`` is reached.
+    """Clicks ``xpath`` until ``wanted`` items count, a click adds none, or
+    ``max_clicks`` is reached.
 
-    ``read_items(html)`` lists the item links in the page's HTML. If a click leaves the
-    page, the page is loaded again at ``url`` so the caller finds it as it was.
+    ``read_items(html)`` lists the item links in the page's HTML. ``count(items)`` says
+    how many of them count toward ``wanted``, such as those about a topic; every item
+    counts without it. Clicking ends as soon as ``stop`` is set, such as when the crawl
+    has all it wants. If a click leaves the page, the page is loaded again at ``url`` so
+    the caller finds it as it was.
     """
     items = read_items(await page.content())
     result = Clicks(items=items, batches=[list(items)])
-    while result.clicks < max_clicks and len(result.items) < wanted:
-        if not await _click(page, xpath):
-            break
-        result.clicks += 1
-        await _settle(page)
-
-        if _strip(page.url) != _strip(url):
-            result.left_page = page.url
-            with contextlib.suppress(Exception):
-                await page.goto(url)
-            break
+    clickable = True
+    while (
+        result.clicks < max_clicks
+        and not (stop is not None and stop.is_set())
+        and await counted(result.items, count) < wanted
+    ):
+        clicked = clickable and await _click(page, xpath)
+        clickable = clicked
+        if clicked:
+            await _settle(page)
+            if _strip(page.url) != _strip(url):
+                result.left_page = page.url
+                with contextlib.suppress(Exception):
+                    await page.goto(url)
+                break
 
         seen = set(result.items)
-        added = [u for u in read_items(await page.content()) if u not in seen]
+        added = _new(read_items(await page.content()), seen)
         if not added:
-            result.added_nothing = True
+            added = await _scroll_for_more(page, read_items, seen)
+        if not added:
+            result.added_nothing = clicked
             break
+        result.clicks += 1
         result.items.extend(added)
         result.batches.append(added)
     return result
+
+
+async def _scroll_for_more(page, read_items, seen: set) -> list[str]:
+    """New item links that scrolling to the bottom brings, trying ``SCROLLS`` times."""
+    for _ in range(SCROLLS):
+        with contextlib.suppress(Exception):
+            await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        await _settle(page)
+        added = _new(read_items(await page.content()), seen)
+        if added:
+            return added
+    return []
+
+
+def _new(found: list[str], seen: set) -> list[str]:
+    return [u for u in dict.fromkeys(found) if u not in seen]
+
+
+async def counted(items: list[str], count) -> int:
+    """How many of ``items`` count: by ``count``, or all of them."""
+    return len(items) if count is None else await count(items)
 
 
 async def _click(page, xpath: str) -> bool:

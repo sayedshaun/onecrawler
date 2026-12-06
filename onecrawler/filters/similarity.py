@@ -1,7 +1,7 @@
 import math
 import re
 from collections import Counter
-from typing import Callable, Sequence
+from collections.abc import Callable, Sequence
 
 from .base import CONTENT_TEXT_FIELDS, resolve_field
 
@@ -38,7 +38,7 @@ def by_cosine_similarity(
     """Compare query text vs document text using cosine similarity.
 
     Scores against the first present field in `fields` (default: the body
-    ``text``, then ``content``, then ``title``) so the full document is
+    ``text``, then the ``title``) so the full document is
     compared rather than a short title when both exist.
 
     Args:

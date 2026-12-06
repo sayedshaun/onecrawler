@@ -1,20 +1,11 @@
-"""Manually exercise the real SiteMap class against a live URL.
+"""Run SiteMap against a live site.
 
-Defaults to https://quotes.toscrape.com, a free site built for scraping
-practice, so you only need to pass --limit/--concurrency. Pass --url to
-target a different site.
+Defaults to https://quotes.toscrape.com, a free site built for scraping practice.
 
 Usage:
-    python scripts/run_sitemap.py [--url <url>] [--limit N] [--concurrency N]
+    uv run python scripts/run_sitemap.py [--url <url>] [--limit N]
 
-Example:
-    python scripts/run_sitemap.py --limit 100 --concurrency 5
-
-No browser required — sitemap discovery uses curl_cffi/lxml directly.
-
-Note: SiteMap has no async-context-manager support (no
-__aenter__/__aexit__), unlike Crawler/LinkExtractor/Scraper, so it's used
-directly here rather than via `async with`.
+No browser needed: SiteMap reads sitemaps over HTTP.
 """
 
 import argparse
@@ -27,45 +18,20 @@ DEFAULT_URL = "https://quotes.toscrape.com"
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--url",
-        default=DEFAULT_URL,
-        help=f"Site URL to discover (default: {DEFAULT_URL})",
-    )
-    parser.add_argument(
-        "--limit",
-        type=int,
-        default=100,
-        help="maximum number of URLs to discover (default: 100)",
-    )
-    parser.add_argument(
-        "--concurrency",
-        type=int,
-        default=5,
-        help="number of concurrent requests (default: 5)",
-    )
+    parser.add_argument("--url", default=DEFAULT_URL, help="the site to map")
+    parser.add_argument("--limit", type=int, default=100, help="URLs to find, at most")
     return parser.parse_args()
 
 
 async def main():
     args = parse_args()
-    url, limit, concurrency = args.url, args.limit, args.concurrency
+    print(f"Mapping {args.url}  (limit={args.limit})")
 
-    settings = Settings(
-        link_extraction_limit=limit,
-        concurrency=concurrency,
-        show_progress=True,
-        logging_level="INFO",
-    )
+    urls = await SiteMap(Settings()).run(args.url, max_urls=args.limit)
 
-    print(f"Discovering URLs from {url}  (limit={limit}, concurrency={concurrency})")
-
-    sitemap = SiteMap(settings)
-    urls = await sitemap.run(url)
-
-    print(f"\nDiscovered {len(urls)} URL(s):")
-    for discovered in urls:
-        print(f"  - {discovered}")
+    print(f"\nFound {len(urls)} URL(s):")
+    for url in urls:
+        print(f"  - {url}")
 
 
 if __name__ == "__main__":

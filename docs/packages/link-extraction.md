@@ -4,149 +4,96 @@ title: Link Extraction
 
 # Link Extraction Package
 
-The link extraction package provides classes for discovering links from rendered web
-pages using browser automation.
+`LinkExtractor` finds a site's links in a real browser, without reading the pages.
 
 !!! note "Use this after sitemaps"
     Browser link extraction is best when sitemaps are missing, incomplete, or unable
     to expose JavaScript-rendered links. If a sitemap is available, start with
     `SiteMap`.
 
-## Classes
-
-### LinkExtractor
-
-The main engine for extracting links from web pages using Playwright browser automation.
+## LinkExtractor
 
 ```python
-from onecrawler import Settings, LinkExtractor
+from onecrawler import LinkExtractor, Settings
 
-async with LinkExtractor(settings) as engine:
-    links = await engine.run("https://example.com")
+async with LinkExtractor(Settings()) as links:
+    urls = await links.run("https://example.com", max_pages=100)
 ```
 
-#### Parameters
+`run(url, *, max_pages=None, follow="site", include_urls=None, exclude_urls=None)`
+returns the links found, as absolute URLs. `stream(url, ...)` yields them as they
+are found, following links across the site, and takes the same arguments but
+`follow`.
 
-- `settings` (`Settings`): Configuration for link extraction behavior
+| Argument | Default | Use it for |
+| --- | --- | --- |
+| `max_pages` | `None` | Links to find, at most; `None` means 50 |
+| `follow` | `"site"` | `"site"` follows same-site links; `"page"` takes only the start page's links |
+| `include_urls` | `None` | Keep only links whose path matches one of these wildcards, such as `["/news/*"]` |
+| `exclude_urls` | `None` | Leave out links whose path matches one of these |
 
-#### Methods
+`concurrency`, `timeout`, `proxies` and `browser` come from `Settings`.
 
-- `run(url: str) -> List[str]`: Extract links from the given URL
+!!! tip "Try the start page first"
+    Use `follow="page"` on a listing page where all target links are visible. Follow
+    the whole site only when you need to.
 
-#### Features
+## Examples
 
-- **Shallow extraction**: Extract links from a single page
-- **Deep extraction**: Recursively follow same-site links
-- **URL filtering**: Include/exclude patterns for targeted extraction
-- **Human behavior simulation**: Optional delays and interactions
-
-!!! tip "Choose shallow before deep"
-    Use `shallow` for listing pages where all target links are visible on one page.
-    Use `deep` only when you need recursive discovery.
-
-## Usage Examples
-
-### Shallow Link Extraction
+### One Listing Page
 
 ```python
 import asyncio
-from onecrawler import Settings, LinkExtractor
 
-async def extract_shallow():
-    settings = Settings(
-        link_extraction_strategy="shallow",
-        link_extraction_limit=50,
-        include_link_patterns=["/articles/*"]
-    )
+from onecrawler import LinkExtractor, Settings
 
-    async with LinkExtractor(settings) as engine:
-        links = await engine.run("https://example.com/latest")
 
-    return links
+async def main():
+    async with LinkExtractor(Settings()) as links:
+        urls = await links.run(
+            "https://example.com/latest",
+            follow="page",
+            max_pages=50,
+            include_urls=["/articles/*"],
+        )
+    print(urls)
 
-if __name__ == "__main__":
-    asyncio.run(extract_shallow())
+
+asyncio.run(main())
 ```
 
-### Deep Link Extraction
+### A Whole Section
 
 ```python
-import asyncio
-from onecrawler import Settings, LinkExtractor
-
-async def extract_deep():
-    settings = Settings(
-        link_extraction_strategy="deep",
-        link_extraction_limit=300,
-        include_link_patterns=["/docs/*"],
-        concurrency=5
-    )
-
-    async with LinkExtractor(settings) as engine:
-        links = await engine.run("https://example.com/docs")
-
-    return links
-
-if __name__ == "__main__":
-    asyncio.run(extract_deep())
+async with LinkExtractor(Settings(concurrency=5)) as links:
+    async for url in links.stream(
+        "https://example.com/docs", max_pages=300, include_urls=["/docs/*"]
+    ):
+        print(url)
 ```
 
-!!! warning "Deep extraction needs guardrails"
-    Always set `link_extraction_limit` for deep crawls. Add
-    `include_link_patterns` whenever you only care about one section, such as
-    `/news/*` or `/docs/*`.
+!!! warning "Site crawls need guardrails"
+    Always give `max_pages`, and `include_urls` whenever you only care about one
+    section, such as `/news/*` or `/docs/*`.
 
-### With Human Behavior Simulation
+### Lazy-Loaded Links
 
 ```python
-from onecrawler import Settings, LinkExtractor, HumanBehaviorSettings
+from onecrawler import Browser, Settings
 
-settings = Settings(
-    link_extraction_strategy="deep",
-    human_behavior_settings=HumanBehaviorSettings(
-        min_delay=0.5,
-        max_delay=1.5,
-        max_scrolls=25
-    )
-)
+settings = Settings(browser=Browser(human=True))
 ```
 
-!!! tip "Human behavior is for lazy loading"
-    Enable human behavior simulation when links appear after scrolling or delayed
-    rendering. Keep it disabled for normal pages because it slows down every worker.
-
-## Configuration
-
-The link extraction behavior is controlled through `Settings`:
-
-| Setting | Description | Default |
-|---------|-------------|---------|
-| `link_extraction_strategy` | `"shallow"` or `"deep"` | `"deep"` |
-| `link_extraction_limit` | Maximum links to extract | `50` |
-| `include_link_patterns` | URL path patterns to include | `None` |
-| `exclude_link_patterns` | URL path patterns to exclude | `None` |
-| `concurrency` | Number of parallel browser workers | `10` |
-| `human_behavior_settings` | Pass a `HumanBehaviorSettings` to enable human-like interactions | `None` |
+`human=True` pauses, scrolls to the bottom until the page stops growing, and moves
+the mouse, which loads links that appear only after scrolling. It slows every page,
+so keep it off for normal pages.
 
 ## Performance Considerations
 
-- **Memory usage**: Each browser page consumes memory
-- **Concurrency**: Start with 3-5 workers, increase gradually
-- **Rate limiting**: Respect target site's capacity
-- **Timeouts**: Adjust for slow-loading pages
-
-!!! warning "Watch browser resource usage"
-    Each concurrent worker may hold a browser page. If memory, CPU, or target errors
-    climb, reduce `concurrency` before increasing timeouts or retries.
-
-## Best Practices
-
-1. **Use sitemaps first**: Prefer `SiteMap` when available
-2. **Filter early**: Use `include_link_patterns` to limit scope
-3. **Set limits**: Always specify `link_extraction_limit`
-4. **Monitor resources**: Watch memory and CPU usage
-5. **Handle errors**: Implement retry logic for failed pages
+- **Memory usage**: each concurrent worker holds a browser page.
+- **Concurrency**: start with 3-5 workers, increase gradually.
+- **Timeouts**: raise `Settings(timeout=...)` for slow pages.
 
 !!! note "Filtering happens on URL paths"
-    `include_link_patterns` should usually look like `"/articles/*"` or
-    `"/docs/*"`, not full absolute URLs.
+    `include_urls` should look like `"/articles/*"` or `"/docs/*"`, not full
+    absolute URLs.

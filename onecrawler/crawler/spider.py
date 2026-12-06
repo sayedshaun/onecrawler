@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Optional
 from urllib.parse import urldefrag, urlparse
 
 
@@ -62,7 +62,7 @@ class LinkSpider:
         self._same_origin_cache[link] = same_origin
         return same_origin
 
-    async def parse(self, page) -> List[str]:
+    async def parse(self, page) -> list[str]:
         """Returns all same-origin links found on ``page``, deduplicated of URL
         fragments (but not of each other — callers dedupe as needed)."""
         raw = await page.eval_on_selector_all(

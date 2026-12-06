@@ -17,7 +17,8 @@ import logging
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional, Type
+from typing import Optional
+from collections.abc import Callable
 from urllib.parse import urlparse
 
 from pydantic import BaseModel
@@ -25,7 +26,7 @@ from pydantic import BaseModel
 from ..scraper.genai.calls import ask
 from ..scraper.genai.model import ModelManager
 from .dom import skeleton
-from .load_more import load_more
+from .load_more import counted, load_more
 from .plan import (
     MIN_ITEMS,
     ItemReview,
@@ -37,21 +38,17 @@ from .plan import (
     without,
 )
 from .prompt import FIX_PROMPT, PAGE_PROMPT, REVIEW_PROMPT, SYSTEM_PROMPT
+from .topic import TopicChooser
 
 logger = logging.getLogger(__name__)
 
-# Characters of skeleton the model reads.
 PAGE_BUDGET = 20_000
 
-# Kinds of page, per site, the model may be asked about, and failed plans after
-# which it is not asked again.
 MAX_PLANS = 10
 MAX_FAILED = 3
 
-# Item links, at most, the model reviews.
 REVIEW_LINKS = 60
 
-# Tries at one model call, for a server that times out or drops the connection.
 ASK_ATTEMPTS = 2
 
 SameSite = Callable[[str], bool]
@@ -67,27 +64,31 @@ class Visit:
     """
 
     kind: str
-    items: List[str] = field(default_factory=list)
-    pages: List[str] = field(default_factory=list)
-    next_page: List[str] = field(default_factory=list)
-    batches: List[List[str]] = field(default_factory=list)
+    items: list[str] = field(default_factory=list)
+    pages: list[str] = field(default_factory=list)
+    next_page: list[str] = field(default_factory=list)
+    batches: list[list[str]] = field(default_factory=list)
 
 
 class Navigator:
-    """Asks the model how to crawl each kind of listing page, and follows its plan."""
+    """Asks the model how to crawl each kind of listing page, and follows its plan.
 
-    def __init__(self, llm: ModelManager, max_load_more: int = 20):
+    Model calls go one at a time: a local server often has a single slot, where a second
+    call waits out the first and times out.
+    """
+
+    def __init__(
+        self, llm: ModelManager, max_load_more: int = 20, topic: Optional[str] = None
+    ):
         self.llm = llm
         self.max_load_more = max_load_more
+        self.topic = topic
         self.calls = 0
+        self._chooser = TopicChooser(topic, self._ask) if topic else None
         self._plans: dict[tuple, Optional[NavigationPlan]] = {}
         self._failed: Counter = Counter()
-        # Links the model said its item XPath matches but are not items, by site and
-        # XPath.
         self._not_items: dict[tuple, set] = {}
         self._locks: dict[tuple, asyncio.Lock] = defaultdict(asyncio.Lock)
-        # One model call at a time: there are few, and a local server often has a
-        # single slot, where a second call waits out the first and times out.
         self._asking = asyncio.Lock()
 
     async def visit(
@@ -97,6 +98,7 @@ class Navigator:
         same_site: SameSite,
         wanted: int,
         max_clicks: Optional[int] = None,
+        stop: Optional[asyncio.Event] = None,
     ) -> Optional[Visit]:
         """Plans the loaded ``page`` and returns what to keep and follow.
 
@@ -111,8 +113,6 @@ class Navigator:
         if plan is not None and plan.page_kind == "listing":
             found = self._read(plan, await page.content(), url, same_site)
             if len(found.items) < MIN_ITEMS:
-                # Same URL shape, other layout: an archive beside a section front.
-                # This page gets a plan of its own.
                 logger.debug("The plan for %s does not fit %s", url_shape(url), url)
                 path = urlparse(url).path or "/"
                 plan = await self._plan(page, url, same_site, (site, path))
@@ -128,7 +128,14 @@ class Navigator:
 
         items, batches = found.items, [found.items]
         clicks = self.max_load_more if max_clicks is None else max_clicks
-        if plan.load_more and len(items) < wanted and clicks > 0:
+
+        count = None
+        if self._chooser:
+
+            async def count(shown):
+                return len(await self._about_topic(page, plan, url, same_site, shown))
+
+        if plan.load_more and clicks > 0 and await counted(items, count) < wanted:
             clicked = await load_more(
                 page,
                 url,
@@ -136,9 +143,15 @@ class Navigator:
                 lambda html: self._read(plan, html, url, same_site).items,
                 clicks,
                 wanted,
+                count,
+                stop,
             )
             items, batches = clicked.items, clicked.batches
             logger.debug("Loaded more on %s %d times", url, clicked.clicks)
+        if self._chooser:
+            keep = await self._about_topic(page, plan, url, same_site, items)
+            items = [u for u in items if u in keep]
+            batches = [[u for u in batch if u in keep] for batch in batches]
         return Visit(
             "listing", items, found.next_page + found.listings, found.next_page, batches
         )
@@ -146,13 +159,13 @@ class Navigator:
     async def _plan(
         self, page, url: str, same_site: SameSite, key: tuple
     ) -> Optional[NavigationPlan]:
+        """The plan for ``key``, not stored when the model gave no answer, so the next
+        page of this kind asks again."""
         if key not in self._plans:
             async with self._locks[key]:
                 if key not in self._plans:
                     plan = await self._learn(page, url, same_site)
                     if plan is _NO_ANSWER:
-                        # The model could not be reached; the next page of this
-                        # kind asks again.
                         return None
                     self._plans[key] = plan
         return self._plans[key]
@@ -160,6 +173,8 @@ class Navigator:
     async def _learn(
         self, page, url: str, same_site: SameSite
     ) -> Optional[NavigationPlan]:
+        """Returns ``_NO_ANSWER`` when the model gave no answer, and None when its plan
+        did not check out."""
         site = urlparse(url).netloc
         if self._failed[site] >= MAX_FAILED or self._plan_count(site) >= MAX_PLANS:
             return None
@@ -205,7 +220,7 @@ class Navigator:
 
     async def _check(
         self, page, url: str, plan: NavigationPlan, same_site: SameSite
-    ) -> List[str]:
+    ) -> list[str]:
         found = read_links(plan, await page.content(), url, same_site)
         issues = problems(plan, found)
         if not issues and plan.load_more:
@@ -215,15 +230,16 @@ class Navigator:
     async def _keep_what_works(
         self, page, url: str, plan: NavigationPlan, same_site: SameSite
     ) -> Optional[NavigationPlan]:
-        # Drops the parts still failing; a listing whose items fail has nothing left.
+        """Drops the parts still failing; a listing whose items fail has nothing left.
+
+        A "load more" that opens another page of the list becomes its next-page link.
+        """
         for part in ("next_page", "listing_links", "load_more"):
             issues = await self._check(page, url, plan, same_site)
             if not issues:
                 return plan
             failing = [issue for issue in issues if issue.startswith(part)]
             if any(_LEFT_PAGE in issue for issue in failing) and not plan.next_page:
-                # A "load more" that opens another page of the list is its next-page
-                # link.
                 plan = plan.model_copy(
                     update={"next_page": plan.load_more, "load_more": ""}
                 )
@@ -236,8 +252,8 @@ class Navigator:
     async def _review(
         self, page, url: str, prompt: str, plan: NavigationPlan, same_site: SameSite
     ) -> NavigationPlan:
-        # A class the items share is often the site menu's too; only reading the
-        # links tells them apart, and that is the model's call.
+        """Has the model read the item links, as a class the items share is often the
+        site menu's too."""
         html = await page.content()
         links = item_links_with_text(plan, html, url, same_site)[:REVIEW_LINKS]
         listed = "\n".join(
@@ -255,10 +271,16 @@ class Navigator:
             return plan
         if review.item_links.strip():
             fixed = plan.model_copy(update={"item_links": review.item_links})
-            items = read_links(fixed, html, url, same_site).items
-            if len(items) >= MIN_ITEMS and not wrong & set(items):
-                logger.debug("Item links for %s corrected on review", url)
-                return fixed
+            corrected = read_links(fixed, html, url, same_site)
+            if len(corrected.items) >= MIN_ITEMS and not wrong & set(corrected.items):
+                if not fixed.load_more or not await _check_load_more(
+                    page, url, fixed, same_site, corrected
+                ):
+                    logger.debug("Item links for %s corrected on review", url)
+                    return fixed
+                logger.debug(
+                    "Corrected item links for %s miss what load more adds", url
+                )
         logger.debug(
             "Leaving out %d links on %s that are not items: %s",
             len(wrong),
@@ -277,14 +299,32 @@ class Navigator:
             found.items = [u for u in found.items if u not in wrong]
         return found
 
+    async def _about_topic(
+        self, page, plan: NavigationPlan, url: str, same_site: SameSite, items
+    ) -> set[str]:
+        """The ``items`` about the topic, judged by the headlines the page shows."""
+        headlines = {
+            link: text
+            for link, text, _ in item_links_with_text(
+                plan, await page.content(), url, same_site
+            )
+        }
+        return await self._chooser.about(
+            [(link, headlines.get(link, "")) for link in items], url
+        )
+
     async def _ask(
-        self, prompt: str, schema: Type[BaseModel] = NavigationPlan
+        self,
+        prompt: str,
+        schema: type[BaseModel] = NavigationPlan,
+        system: str = SYSTEM_PROMPT,
     ) -> Optional[BaseModel]:
-        # A busy or briefly unreachable server is asked once more.
+        """Asks the model, once more when a busy or unreachable server gave no
+        answer."""
         for _ in range(ASK_ATTEMPTS):
             self.calls += 1
             async with self._asking:
-                answer = await ask(self.llm, prompt, schema, SYSTEM_PROMPT)
+                answer = await ask(self.llm, prompt, schema, system)
             if answer is not None:
                 return answer
         return None
@@ -294,12 +334,17 @@ class Navigator:
 
     def summary(self) -> str:
         learned = sum(1 for p in self._plans.values() if p)
-        return f"{self.calls} model calls planned {learned} kinds of page"
+        line = f"{self.calls} model calls planned {learned} kinds of page"
+        if self._chooser:
+            line += f"; {self._chooser.summary()}"
+        return line
 
 
 async def _check_load_more(
     page, url: str, plan: NavigationPlan, same_site: SameSite, found: PageLinks
-) -> List[str]:
+) -> list[str]:
+    """Clicks "load more" once, then reloads the page, as page numbers count from page
+    1."""
     clicked = await load_more(
         page,
         url,
@@ -309,7 +354,6 @@ async def _check_load_more(
         wanted=len(found.items) + 1,
     )
     if clicked.clicks and not clicked.left_page:
-        # The click loaded page 2 into this page; page numbers count from page 1.
         with contextlib.suppress(Exception):
             await page.goto(url)
     if clicked.left_page:
@@ -326,8 +370,6 @@ async def _check_load_more(
 
 _LEFT_PAGE = "left the page"
 
-# What _learn returns when the model gave no answer at all, as opposed to a plan that
-# did not check out.
 _NO_ANSWER = NavigationPlan(
     page_kind="other", item_links="", next_page="", load_more="", listing_links=""
 )
@@ -343,7 +385,9 @@ def page_url(current: str, following: str, number: int, target: int) -> Optional
     page's, or None when they show no page number to change.
 
     ``/news`` and ``/news/page/2`` give ``/news/page/245``; so do ``/news?page=1`` and
-    ``/news?page=2``. A list that only grows with "load more" has no such URLs.
+    ``/news?page=2``. A first page often has no number, so the next page's URL may be
+    its own with the page part added. When two numbers fit, there is no telling which is
+    the page. A list that only grows with "load more" has no such URLs.
     """
     found = None
     for match in _DIGITS.finditer(following):
@@ -351,14 +395,12 @@ def page_url(current: str, following: str, number: int, target: int) -> Optional
             continue
         before, after = following[: match.start()], following[match.end() :]
         this_page = before + str(number) + after
-        # A first page often has no number: the next page's URL is its own with the
-        # page part added after it.
         added = number == 1 and match.start() >= len(current.rstrip("/"))
         if _same(this_page, current) or (
             added and following.startswith(current.rstrip("/"))
         ):
             if found is not None:
-                return None  # two numbers fit: no telling which is the page
+                return None
             found = before + str(target) + after
     return found
 

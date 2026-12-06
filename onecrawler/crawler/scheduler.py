@@ -1,6 +1,6 @@
 import asyncio
 from collections import deque
-from typing import Optional, Set
+from typing import Optional
 
 
 class BFScheduler:
@@ -12,8 +12,8 @@ class BFScheduler:
     Attributes:
         queue (deque): The main queue of URLs to visit.
         priority (deque): A high-priority queue for URLs.
-        visited (Set[str]): Set of URLs that have already been processed.
-        in_queue (Set[str]): Set of URLs currently in one of the queues.
+        visited (set[str]): Set of URLs that have already been processed.
+        in_queue (set[str]): Set of URLs currently in one of the queues.
         max_queue_size (int): Maximum allowed size for the queue.
     """
 
@@ -21,8 +21,8 @@ class BFScheduler:
         self.queue: deque[str] = deque([base_url])
         self.priority: deque[str] = deque()
 
-        self.visited: Set[str] = set()
-        self.in_queue: Set[str] = {base_url}
+        self.visited: set[str] = set()
+        self.in_queue: set[str] = {base_url}
 
         self.max_queue_size: int = max_queue_size
         self.lock: asyncio.Lock = asyncio.Lock()
@@ -36,7 +36,8 @@ class BFScheduler:
 
         Marking visited here — inside the scheduler lock — eliminates the
         TOCTOU window that existed when next() and mark_visited() were
-        separate operations. No two workers can ever dequeue the same URL.
+        separate operations. No two workers can ever dequeue the same URL. A URL
+        already visited by a redirect landing on it after it was queued is skipped.
 
         Returns:
             Optional[str]: The next URL, or None if queues are empty.
@@ -46,7 +47,6 @@ class BFScheduler:
             while self.priority or self.queue:
                 url = self.priority.popleft() if self.priority else self.queue.popleft()
                 self.in_queue.discard(url)
-                # Queued before a redirect landed on it; see mark_visited.
                 if url in self.visited:
                     continue
 

@@ -36,6 +36,7 @@ dependencies = [
     "typer>=0.29",
     "rich>=15",
     "deepharness>=0.4.0",
+    "cssselect>=1.2",
 ]
 
 [project.scripts]
@@ -70,7 +71,10 @@ line_length = 88
 
 [tool.ruff]
 line-length = 88
-target-version = "py310"
+target-version = "py311"
+
+[tool.ruff.lint]
+extend-select = ["UP006", "UP035"]
 
 [tool.ruff.lint.per-file-ignores]
 # Barrel modules intentionally re-export names for the public API; the

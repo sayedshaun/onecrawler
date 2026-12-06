@@ -1,6 +1,6 @@
 import logging
 from abc import ABC
-from typing import Any, Optional, Type
+from typing import Any, Optional
 
 
 class BaseEngine(ABC):
@@ -15,9 +15,13 @@ class BaseEngine(ABC):
     """
 
     def __init__(self):
-        """Initializes the BaseEngine."""
+        """Initializes the BaseEngine.
+
+        The logger is named for the subclass's module so the onecrawler logger's
+        handlers see it.
+        """
         self._closed: bool = True
-        self.logger = logging.getLogger(self.__class__.__name__)
+        self.logger = logging.getLogger(self.__class__.__module__)
 
     async def __aenter__(self):
         """Starts the engine when entering the context.
@@ -32,7 +36,7 @@ class BaseEngine(ABC):
 
     async def __aexit__(
         self,
-        exc_type: Optional[Type[BaseException]],
+        exc_type: Optional[type[BaseException]],
         exc: Optional[BaseException],
         tb: Any,
     ):

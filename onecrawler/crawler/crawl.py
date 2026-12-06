@@ -1,45 +1,43 @@
-import asyncio
-import contextlib
 import logging
 import sys
-from typing import Any, AsyncGenerator, Callable, List, Optional, Tuple
+from dataclasses import replace
+from typing import Literal, Optional
+from collections.abc import AsyncGenerator, Callable
 from urllib.parse import urlparse
 
-from pydantic import BaseModel
-
-from ..browser import GoogleChrome, close_quietly
-from ..settings.browser import BrowserSettings
-from ..settings.crawler import NO_LIMIT, ScrapingStrategy
-from ..settings.simulation import HumanBehaviorSettings
-from ..utils.progress import make_progress_bar
-from .base import BaseEngine
+from ..browser import close_quietly
+from ..settings.crawler import Settings
+from ..settings.llm import LLM
+from ..settings.navigator import Navigator as NavigatorSettings
+from ..filters import AND, by_date
+from .engine import ReadingEngine
 from .link.helper import (
-    human_delay,
-    human_mouse_move,
-    human_scroll,
-    wildcard_link_match,
+    act_human_after_parse,
+    act_human_before_parse,
 )
-from .navigation import goto
+from .navigation import PageLoader, PageStatusError, reason
 from .navigator import NavigationPlan, Navigator, page_url
-from .pool import BrowserPool, BrowserPoolExhausted
+from .navigator.goal import Goal, read_goal
+from .pool import BrowserPool
+from .runtime import CrawlRuntime
 from .scheduler import BFScheduler
-from .scraper.genai.executor import LLMConfigurationError, LLMStrategy
+from .scope import DEFAULT_MAX_PAGES, check_scope
+from .scraper.genai.calls import LLMConfigurationError
 from .scraper.genai.model import ModelManager
-from .scraper.heuristic.script import HeuristicStrategy
-from .scraper.markdown.script import MarkdownifyStrategy
-from .spider import LinkSpider, redirected_origin
+from .scraper.reader import PageReader, failed_result
+from .spider import LinkSpider
 
 logger = logging.getLogger(__name__)
 
 
-class CrawlerRuntime:
+class CrawlerRuntime(CrawlRuntime):
     """Runs one breadth-first crawl of a single site to completion.
 
     A ``CrawlerRuntime`` is a short-lived, single-use worker pool: it owns a
     :class:`BFScheduler` (the URL queue), a :class:`BrowserPool` (pages to navigate
-    with), a :class:`LinkSpider` (link discovery), and a scraping strategy (content
-    extraction). ``concurrency`` workers pull URLs from the scheduler, navigate to each,
-    extract its content, and feed newly discovered same-origin links back into the
+    with), a :class:`LinkSpider` (link discovery), and a :class:`PageReader` (each
+    page's result). ``concurrency`` workers pull URLs from the scheduler, navigate to
+    each, extract its content, and feed newly discovered same-origin links back into the
     scheduler — until either ``max_links`` pages have been collected or the site runs
     out of links.
 
@@ -49,7 +47,14 @@ class CrawlerRuntime:
 
     A single instance is meant to be used for exactly one crawl; create a new
     ``CrawlerRuntime`` (via ``Crawler._create_runtime``) per crawl.
+
+    Under a navigator, "item" pages are kept as they are and "listing" pages are
+    planned; ``listing_pages`` keeps items only from those pages of the start listing,
+    counted along its next-page links and "load more" clicks. ``planned_by`` keeps the
+    navigator after the crawl falls back to following every link.
     """
+
+    FATAL = (LLMConfigurationError,)
 
     def __init__(
         self,
@@ -58,132 +63,59 @@ class CrawlerRuntime:
         spider: LinkSpider,
         base_prefix: str,
         max_links: int,
-        strategy: Optional[Any] = None,
-        human_behavior_settings: Optional[HumanBehaviorSettings] = None,
-        include_pattern: Optional[List[str]] = None,
-        exclude_pattern: Optional[List[str]] = None,
-        enable_human_behaviors: bool = False,
+        reader: Optional[PageReader] = None,
+        include_pattern: Optional[list[str]] = None,
+        exclude_pattern: Optional[list[str]] = None,
+        human: bool = False,
         concurrency: int = 5,
         streaming: bool = False,
         content_filter: Optional[Callable[[dict], bool]] = None,
         keep_html: bool = False,
         navigator: Optional[Navigator] = None,
-        listing_pages: Optional[Tuple[int, int]] = None,
+        listing_pages: Optional[tuple[int, int]] = None,
         wait_until: Optional[str] = None,
         timeout: Optional[int] = None,
-        settle_delay: int = 0,
+        settle: float = 0,
         show_progress: bool = True,
-        max_retries: int = 1,
-        retry_delay: float = 0,
-        *args,
-        **kwargs,
+        attempts: int = 1,
+        start_page_only: bool = False,
     ):
-        browser_settings = BrowserSettings()
-        self.scheduler = scheduler
-        self.pool = pool
-        self.spider = spider
-        if strategy is None:
-            raise ValueError(
-                "PipelineRuntime requires an initialized scraping strategy"
-            )
-        self.strategy = strategy
-
-        self.base_prefix = base_prefix
-        self.max_links = max_links
-        self.include_pattern = include_pattern
-        self.exclude_pattern = exclude_pattern
-        self.enable_human_behaviors = enable_human_behaviors
-        self.human_behavior_settings = human_behavior_settings
-        self.concurrency = concurrency
-
-        self.stop_event = asyncio.Event()
-
-        self.results = []
-        self.content = []
-        self.results_set = set()
-        self.lock = asyncio.Lock()
-        self.stream_queue = asyncio.Queue(maxsize=1000)
-        self.streaming = streaming
-        self.wait_until = wait_until or browser_settings.wait_until
-        self.timeout = timeout or browser_settings.timeout
-        self.settle_delay = settle_delay
-        self.show_progress = show_progress
-        self.max_retries = max(max_retries, 1)
-        self.retry_delay = retry_delay
-
-        self._active_workers = 0
-        self._active_lock = asyncio.Lock()
-
+        super().__init__(
+            scheduler,
+            pool,
+            spider,
+            base_prefix,
+            max_links,
+            include_pattern=include_pattern,
+            exclude_pattern=exclude_pattern,
+            human=human,
+            concurrency=concurrency,
+            streaming=streaming,
+            wait_until=wait_until,
+            timeout=timeout,
+            show_progress=show_progress,
+        )
+        if reader is None:
+            raise ValueError("CrawlerRuntime requires a PageReader")
+        self.reader = reader
+        self.content: list = []
         self.content_filter = content_filter
         self.keep_html = keep_html
         self.navigator = navigator
-        # With a navigator: keep items only from these pages of the start listing,
-        # counted along its next-page links and "load more" clicks.
+        self.planned_by = navigator
         self.listing_pages = listing_pages
+        self.settle = settle
+        self.attempts = max(attempts, 1)
+        self.start_page_only = start_page_only
+        self._links_followed = False
         self._page_numbers: dict[str, int] = {}
-        # What a queued URL is, under a navigator: "item" pages are kept as they
-        # are, "listing" pages are planned. The start page has no role.
         self._roles: dict[str, str] = {}
-        self._fatal_error: Optional[BaseException] = None
-        self._link_allowed_cache: dict = {}
-        self._origin_settled = False
 
-    async def _next_url(self) -> Optional[str]:
-        """Pulls the next URL from the scheduler, tracking active-worker count.
+    def _collected(self) -> list:
+        return self.content
 
-        Returns None if there is currently no URL to process (which may or may not mean
-        the crawl is finished).
-        """
-        url = await self.scheduler.next()
-        async with self._active_lock:
-            if url is None:
-                if self._active_workers == 0 and not await self.scheduler.has_next():
-                    self.stop_event.set()
-            else:
-                self._active_workers += 1
-        return url
-
-    async def _release_worker_slot(self):
-        async with self._active_lock:
-            self._active_workers -= 1
-
-    async def _acquire_page(self, url: str):
-        """Acquires a page from the pool, or returns None if this attempt should be
-        skipped.
-
-        Raises if the pool is permanently exhausted.
-        """
-        try:
-            return await self.pool.acquire()
-        except BrowserPoolExhausted as e:
-            logger.error("Browser pool permanently exhausted; aborting crawl: %s", e)
-            self._fatal_error = e
-            self.stop_event.set()
-            raise
-        except Exception as e:
-            logger.warning("Failed to acquire page for %s: %s", url, e)
-            return None
-
-    async def _simulate_human_behavior_before_parse(self, page):
-        await human_delay(
-            self.human_behavior_settings.min_delay,
-            self.human_behavior_settings.max_delay,
-        )
-        await human_scroll(page, max_scrolls=self.human_behavior_settings.max_scrolls)
-
-    async def _simulate_human_behavior_after_parse(self, page):
-        s = self.human_behavior_settings
-        await human_mouse_move(
-            page,
-            min_mouse_moves=s.min_mouse_moves,
-            max_mouse_moves=s.max_mouse_moves,
-            mouse_width=s.mouse_width,
-            mouse_height=s.mouse_height,
-            min_mouse_steps=s.min_mouse_steps,
-            max_mouse_steps=s.max_mouse_steps,
-            min_mouse_sleep=s.min_mouse_sleep,
-            max_mouse_sleep=s.max_mouse_sleep,
-        )
+    def _counts(self, item) -> bool:
+        return item["error"] is None
 
     async def _claim_for_extraction(self, url: str) -> bool:
         """Atomically checks whether url still needs extracting, and if so marks it as
@@ -198,7 +130,7 @@ class CrawlerRuntime:
         return should_extract
 
     async def _record_content(self, url: str, content: dict) -> bool:
-        """Stores extracted content if under max_links.
+        """Stores a page's result if under max_links.
 
         Returns True if it was appended (and thus should be streamed/logged).
         """
@@ -212,34 +144,37 @@ class CrawlerRuntime:
                 self.stop_event.set()
         return appended
 
+    async def _record_failure(self, result: dict) -> None:
+        """Hands on a page that failed, so the caller sees why; it counts toward no cap,
+        and no filter judges it."""
+
+        async with self.lock:
+            if self.stop_event.is_set():
+                return
+            self.content.append(result)
+        if self.streaming:
+            await self.stream_queue.put(result)
+
     async def _extract_and_store(self, url: str, page):
         if not await self._claim_for_extraction(url):
             return
 
+        html = None
         try:
             html = await page.content()
-            content = await self.strategy.extract(url, html=html)
+            content = await self.reader.read(url, html)
         except LLMConfigurationError:
             raise
         except Exception as e:
-            logger.warning("Error extracting content for %s: %s", url, e)
-            return
+            logger.warning("Could not read %s: %s", url, e)
+            content = failed_result(url, f"Could not read the page: {reason(e)}")
 
-        if content is None:
-            logger.debug("Content extraction returned None for %s", url)
-            return
-
-        if isinstance(content, dict):
-            content["url"] = url
-        elif isinstance(content, BaseModel):
-            # The same shape Scraper gives a GenAI result, so code reading one reads
-            # the other.
-            content = {"url": url, "result": content}
-        else:
-            content = {"text": content, "url": url}
-
-        if self.keep_html:
+        if self.keep_html and html is not None:
             content["html"] = html
+
+        if content["error"] is not None:
+            await self._record_failure(content)
+            return
 
         if self.content_filter is not None and not self.content_filter(content):
             logger.debug("Content did not pass filter for %s", url)
@@ -254,29 +189,11 @@ class CrawlerRuntime:
             "Discovered %s/%s links; link=%s", len(self.results), self.max_links, url
         )
 
-    def _link_allowed(self, link: str) -> bool:
-        cached = self._link_allowed_cache.get(link)
-        if cached is not None:
-            return cached
-
-        allowed = self._compute_link_allowed(link)
-        self._link_allowed_cache[link] = allowed
-        return allowed
-
-    def _compute_link_allowed(self, link: str) -> bool:
-        # LinkSpider.parse() already restricts links to the same origin
-        # before they ever reach here, so no origin check is needed.
-        if self.include_pattern and not wildcard_link_match(
-            link, self.base_prefix, self.include_pattern
-        ):
-            return False
-        if self.exclude_pattern and wildcard_link_match(
-            link, self.base_prefix, self.exclude_pattern
-        ):
-            return False
-        return True
-
     async def _schedule_links(self, links):
+        if self.start_page_only:
+            if self._links_followed:
+                return
+            self._links_followed = True
         for link in links:
             if self.stop_event.is_set():
                 break
@@ -284,36 +201,19 @@ class CrawlerRuntime:
                 continue
             await self.scheduler.add(link)
 
-    def _settle_origin(self, final_url: str) -> None:
-        """Re-anchors the crawl on the origin the first page actually landed on.
-
-        A seed that redirects — an apex domain sent to its ``www`` host, say — would
-        otherwise leave every link on the landing page looking cross-origin, and every
-        include/exclude pattern unmatchable, since those are tested against
-        ``base_prefix``. The crawl would stop after that one page.
-        """
-        self._origin_settled = True
-        origin = redirected_origin(self.base_prefix, final_url)
-        if origin is None:
-            return
-
-        logger.info(
-            "%s redirected to %s; crawling that origin", self.base_prefix, origin
-        )
-        self.base_prefix = origin
-        self.spider.retarget(origin)
-        self._link_allowed_cache.clear()
-
     async def _process_url(self, url: str, page):
+        """Reads ``url``, closing any page opened for a retry; the worker releases
+        ``page``."""
         loaded = await self._load(url, page)
-        if loaded is None:
+        if isinstance(loaded, BaseException):
+            await self._record_failure(
+                failed_result(url, f"Could not load the page: {reason(loaded)}")
+            )
             return
         try:
             await self._use_page(url, loaded)
         finally:
             if loaded is not page:
-                # A page opened for a retry; the pool's own page is released by the
-                # worker.
                 await close_quietly(loaded)
 
     async def _use_page(self, url: str, page):
@@ -329,48 +229,42 @@ class CrawlerRuntime:
             await self._follow_every_link(url, page)
 
     async def _load(self, url: str, page):
-        """Loads ``url``, trying again with twice the time after a load that failed, as
-        a slow site's page often does at the first try; ``max_retries`` loads in all.
+        """Loads ``url`` on the pool's ``page``, retrying through the next proxy on a
+        page of its own when there are several, as a dead or blocked proxy fails every
+        try.
 
-        With several proxies, a load is tried again through the next one, on a page of
-        its own: a dead or blocked proxy fails every try. Returns the page that loaded,
-        or None.
+        Returns the page that loaded, or the last load's error.
         """
         browser = getattr(self.pool, "browser", None)
-        pool_page = page
-        timeout = self.timeout
-        for attempt in range(1, self.max_retries + 1):
-            try:
-                await goto(
-                    page,
-                    url,
-                    wait_until=self.wait_until,
-                    timeout=timeout,
-                    settle_delay=self.settle_delay,
-                )
-                self._report(browser, page, loaded=True)
+        loader = PageLoader(
+            self.attempts,
+            self.timeout,
+            self.wait_until,
+            self.settle,
+            lambda loaded_page, loaded: self._report(browser, loaded_page, loaded),
+        )
+
+        async def open_page(previous):
+            if previous is None:
                 return page
-            except Exception as e:
-                self._report(browser, page, loaded=False)
-                if attempt == self.max_retries:
-                    logger.warning("Failed to load %s: %s", url, e)
-                    if page is not pool_page:
-                        await self._close_retry_page(page)
-                    return None
-                timeout *= 2
-                logger.info(
-                    "Loading %s failed; trying again with %d s: %s",
-                    url,
-                    timeout // 1000,
-                    str(e).splitlines()[0],
-                )
-                await asyncio.sleep(self.retry_delay)
-                fresh = await self._page_for_retry(browser)
-                if fresh is not None:
-                    if page is not pool_page:
-                        await self._close_retry_page(page)
-                    page = fresh
-        return None
+            fresh = await self._page_for_retry(browser)
+            if fresh is None:
+                return previous
+            await close_page(previous)
+            return fresh
+
+        async def close_page(given_up):
+            if given_up is not page:
+                await self._close_retry_page(given_up)
+
+        try:
+            return await loader.load(url, open_page, close_page)
+        except PageStatusError as e:
+            logger.info("Leaving out %s: %s", url, e)
+            return e
+        except Exception as e:
+            logger.warning("Failed to load %s: %s", url, reason(e))
+            return e
 
     @staticmethod
     def _report(browser, page, loaded: bool) -> None:
@@ -393,24 +287,29 @@ class CrawlerRuntime:
         await close_quietly(page)
 
     async def _follow_every_link(self, url: str, page):
-        if self.enable_human_behaviors:
-            await self._simulate_human_behavior_before_parse(page)
+        if self.human:
+            await act_human_before_parse(page)
 
         links = await self.spider.parse(page)
 
-        if self.enable_human_behaviors:
-            await self._simulate_human_behavior_after_parse(page)
+        if self.human:
+            await act_human_after_parse(page)
 
         await self._extract_and_store(url, page)
         await self._schedule_links(links)
 
     async def _navigate(self, url: str, page):
-        """Keeps an item page; follows a listing page by the model's plan for it."""
+        """Keeps an item page; follows a listing page by the model's plan for it.
+
+        A listing is not scrolled under a page range, since scrolling an infinite list
+        would load its next pages into this one. With no plan for the start page, a
+        crawl limited to pages or a topic stops rather than follow every link, which
+        would bring the whole site. Items are scheduled before listings: they are the
+        results, the listings only lead to more.
+        """
         role = self._roles.get(url)
-        # Scrolling an infinite list loads its next pages into this one, and a page
-        # range counts this page as a single page.
-        if self.enable_human_behaviors and (role == "item" or not self.listing_pages):
-            await self._simulate_human_behavior_before_parse(page)
+        if self.human and (role == "item" or not self.listing_pages):
+            await act_human_before_parse(page)
 
         if role == "item":
             await self._extract_and_store(url, page)
@@ -418,28 +317,38 @@ class CrawlerRuntime:
 
         number = self._page_numbers.get(url, 1)
         if self.listing_pages:
-            # Click through to the last page wanted, however many items that takes.
             visit = await self.navigator.visit(
                 page,
                 url,
                 self.spider.same_origin,
                 wanted=sys.maxsize,
                 max_clicks=max(self.listing_pages[1] - number, 0),
+                stop=self.stop_event,
             )
         else:
             visit = await self.navigator.visit(
-                page, url, self.spider.same_origin, wanted=self.max_links
+                page,
+                url,
+                self.spider.same_origin,
+                wanted=max(self.max_links - len(self.results), 1),
+                stop=self.stop_event,
             )
         if visit is None or visit.kind == "other":
-            # Only the start page has no role: with no plan for it, the crawl would
-            # end there.
             if role is None and self.listing_pages:
-                # Every link would bring the whole site, not the pages asked for.
                 logger.error(
                     "No crawl plan for %s, so pages %d to %d of its list cannot be "
                     "found; stopping",
                     url,
                     *self.listing_pages,
+                )
+                return
+            topic = self.navigator.topic
+            if role is None and topic:
+                logger.error(
+                    "No crawl plan for %s, so items about %r cannot be chosen from "
+                    "its list; stopping",
+                    url,
+                    topic,
                 )
                 return
             if role is None:
@@ -458,7 +367,6 @@ class CrawlerRuntime:
             await self._follow_page_range(url, visit, number)
             return
 
-        # Items go first: they are the results, the listings only lead to more.
         await self._schedule_with_role(visit.items, "item", priority=True)
         await self._schedule_with_role(visit.pages, "listing")
 
@@ -479,7 +387,6 @@ class CrawlerRuntime:
         if following > last:
             return
         if not visit.next_page:
-            # The list ends here, or goes on in a way the plan does not know.
             logger.warning(
                 'The list at %s shows no next page or "load more" after page %d, so '
                 "pages %d to %d cannot all be reached",
@@ -500,353 +407,206 @@ class CrawlerRuntime:
         await self._schedule_with_role(targets, "listing")
 
     async def _schedule_with_role(self, links, role: str, priority: bool = False):
+        """Queues ``links`` as ``role``; include/exclude apply to items only, so the
+        listings that lead to them are followed whatever their path."""
         for link in links:
             if self.stop_event.is_set():
                 break
-            # include/exclude choose which items to keep; the listings that lead to
-            # them are followed whatever their path.
             if role == "item" and not self._link_allowed(link):
                 continue
             self._roles.setdefault(link, role)
             await self.scheduler.add(link, priority=priority)
 
-    async def worker(self):
-        while not self.stop_event.is_set():
-            url = await self._next_url()
-            if url is None:
-                await asyncio.sleep(0.05)
-                continue
 
-            try:
-                page = await self._acquire_page(url)
-            except BrowserPoolExhausted:
-                await self._release_worker_slot()
-                raise
-            if page is None:
-                await self._release_worker_slot()
-                continue
+class Crawler(ReadingEngine):
+    """Crawls a site from a start URL and reads each page it keeps.
 
-            try:
-                await self._process_url(url, page)
-            except asyncio.CancelledError:
-                raise
-            except LLMConfigurationError as e:
-                logger.error("Stopping the crawl: %s", e)
-                self._fatal_error = e
-                self.stop_event.set()
-            except Exception as e:
-                logger.warning(
-                    "Worker error processing %s: [%s] %s", url, type(e).__name__, e
-                )
-            finally:
-                await self.pool.release(page)
-                await self._release_worker_slot()
-
-    def _spawn_workers(self) -> list:
-        return [asyncio.create_task(self.worker()) for _ in range(self.concurrency)]
-
-    def _make_progress_bar(self):
-        return make_progress_bar(
-            total=None if self.max_links >= NO_LIMIT else self.max_links,
-            desc="Crawling",
-            unit="page",
-            show_progress=self.show_progress,
-        )
-
-    async def run(self) -> list:
-        if self.max_links <= 0:
-            return []
-
-        tasks = self._spawn_workers()
-        pbar = self._make_progress_bar()
-
-        async def monitor():
-            last = 0
-            while not all(task.done() for task in tasks):
-                async with self.lock:
-                    current = len(self.results)
-                if current > last:
-                    pbar.update(current - last)
-                    last = current
-                await asyncio.sleep(0.2)
-            async with self.lock:
-                current = len(self.results)
-            if current > last:
-                pbar.update(current - last)
-
-        monitor_task = asyncio.create_task(monitor())
-
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        await monitor_task
-        pbar.close()
-
-        for result in results:
-            if isinstance(result, Exception):
-                logger.warning(
-                    "Worker task failed: [%s] %s", type(result).__name__, result
-                )
-
-        if self._fatal_error is not None:
-            raise self._fatal_error
-
-        return self.content
-
-    async def stream(self) -> AsyncGenerator[dict, None]:
-        if self.max_links <= 0:
-            return
-
-        tasks = self._spawn_workers()
-        pbar = self._make_progress_bar()
-
-        try:
-            while True:
-                try:
-                    item = await asyncio.wait_for(
-                        self.stream_queue.get(),
-                        timeout=0.5,
-                    )
-                    pbar.update(1)
-                    yield item
-
-                except asyncio.TimeoutError:
-                    if all(task.done() for task in tasks) and self.stream_queue.empty():
-                        break
-
-        finally:
-            self.stop_event.set()
-            for task in tasks:
-                if not task.done():
-                    task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                results = await asyncio.gather(*tasks, return_exceptions=True)
-                for result in results:
-                    if isinstance(result, Exception) and not isinstance(
-                        result, asyncio.CancelledError
-                    ):
-                        logger.warning(
-                            "Worker task failed: [%s] %s", type(result).__name__, result
-                        )
-            pbar.close()
-
-            if self._fatal_error is not None:
-                raise self._fatal_error
-
-
-class Crawler(BaseEngine):
-    """Crawls a site and returns all content with no filtering.
-
-    Supports optional proxy configuration via ``Settings.proxy`` for
-    anonymised crawling. Acts as the primary crawler entry-point.
-
-    Attributes:
-        settings (Settings): Configuration for the crawl.
-        strategy (Optional[Any]): The content-extraction strategy in use
-            (``HeuristicStrategy`` or ``LLMStrategy``); set on ``start()``.
-        browser (Optional[GoogleChrome]): The shared browser instance; set on
-            ``start()``.
+    Results have the same keys as ``Scraper``'s. Which pages a crawl visits is given
+    to ``run()`` or ``stream()``, so one ``Settings`` serves every crawl and scrape.
 
     Example:
         ```python
         from onecrawler import Crawler, Settings
 
         async with Crawler(Settings()) as crawler:
-            results = await crawler.run("https://example.com")
-            print(results)
-        ```
-
-        Streaming:
-
-        ```python
-        async with Crawler(Settings()) as crawler:
-            async for result in crawler.stream("https://example.com"):
-                print(result)
+            pages = await crawler.run("https://example.com", max_pages=100)
         ```
     """
 
-    def __init__(self, settings):
-        """Initializes the crawler with the given settings.
-
-        Args:
-            settings (Settings): Configuration for the crawl.
-        """
-        super().__init__()
-        self.settings = settings
-        self.strategy = None
-        self.browser = None
-        self.session = None
-        self.navigator = None
-        self.logger.info("Crawler initialized")
-
-    async def start(self):
-        """Starts the browser and initializes the configured scraping strategy.
-
-        Raises:
-            ValueError: If ``scraping_strategy`` is ``"genai"`` but
-                ``settings.genai`` is not configured, or an unknown strategy
-                is requested.
-        """
-        self._closed = False
-
-        scraping_strategy = getattr(
-            self.settings, "scraping_strategy", ScrapingStrategy.HEURISTIC
-        )
-        if not isinstance(scraping_strategy, str):
-            scraping_strategy = ScrapingStrategy.HEURISTIC
-
-        if scraping_strategy == ScrapingStrategy.GENAI:
-            if not getattr(self.settings, "genai", None):
-                raise ValueError("GenAI settings is required for GenAI strategy")
-        elif scraping_strategy not in (
-            ScrapingStrategy.HEURISTIC,
-            ScrapingStrategy.MARKDOWNIFY,
-        ):
-            raise ValueError(f"Unknown strategy: {scraping_strategy}")
-
-        self.browser = GoogleChrome(
-            self.settings.browser_settings,
-            proxy_pool=self.settings.create_proxy_pool(),
-        )
-        await self.browser.start()
-
-        if scraping_strategy == ScrapingStrategy.HEURISTIC:
-            strategy = HeuristicStrategy(
-                settings=self.settings,
-                browser=self.browser,
-            )
-        elif scraping_strategy == ScrapingStrategy.MARKDOWNIFY:
-            strategy = MarkdownifyStrategy(
-                settings=self.settings,
-                browser=self.browser,
-            )
-        else:
-            strategy = LLMStrategy(
-                provider=self.settings.genai.provider,
-                model_name=self.settings.genai.model_name,
-                max_retries=self.settings.max_retries,
-                api_key=self.settings.genai.api_key,
-                base_url=self.settings.genai.base_url,
-                output_schema=self.settings.genai.output_schema,
-                provider_kwargs=self.settings.genai.provider_kwargs,
-                timeout=self.settings.genai.timeout,
-                think=self.settings.genai.think,
-                exclude_selectors=self.settings.exclude_selectors,
-                strip_links=self.settings.strip_links,
-                browser=self.browser,
-            )
-            await strategy.initialize()
-
-        self.strategy = strategy
-        self.navigator = self._make_navigator()
-
-    def _make_navigator(self) -> Optional[Navigator]:
-        llm = getattr(self.settings, "navigator", None)
-        if llm is None:
-            return None
-        return Navigator(
-            ModelManager(
-                schema=NavigationPlan,
-                model_provider=llm.provider,
-                model_name=llm.model_name,
-                api_key=llm.api_key,
-                base_url=llm.base_url,
-                provider_kwargs=llm.provider_kwargs,
-                timeout=llm.timeout,
-                think=llm.think,
-            ),
-            max_load_more=self.settings.max_load_more,
-        )
+    def __init__(self, settings: Settings):
+        super().__init__(settings)
+        self._planners: dict[int, tuple[LLM, ModelManager]] = {}
 
     async def close(self):
-        """Closes the scraping strategy, the navigator's model client and the
-        browser."""
-        if self.strategy:
-            await self.strategy.close()
+        """Closes the navigator's LLM clients, then the reader and the browser."""
+        for _, planner in self._planners.values():
+            await planner.close()
+        self._planners.clear()
+        await super().close()
 
-        if self.navigator:
-            logger.info("AI navigation: %s", self.navigator.summary())
-            await self.navigator.llm.close()
-
-        if self.browser:
-            await self.browser.close()
-
-    async def _create_runtime(
+    async def run(
         self,
         url: str,
-        streaming: bool = False,
-        content_filter: Optional[Callable[[dict], bool]] = None,
-    ) -> Tuple[CrawlerRuntime, BrowserPool]:
-        parsed = urlparse(url)
-        base_prefix = f"{parsed.scheme}://{parsed.netloc}"
-
-        scheduler = BFScheduler(url)
-        spider = LinkSpider(base_prefix)
-        pool = BrowserPool(self.browser, self.settings.concurrency)
-        await pool.init()
-
-        runtime = CrawlerRuntime(
-            scheduler=scheduler,
-            pool=pool,
-            spider=spider,
-            strategy=self.strategy,
-            base_prefix=base_prefix,
-            max_links=self.settings.link_extraction_limit,
-            include_pattern=self.settings.include_link_patterns,
-            exclude_pattern=self.settings.exclude_link_patterns,
-            enable_human_behaviors=self.settings.human_behavior_settings is not None,
-            human_behavior_settings=self.settings.human_behavior_settings,
-            concurrency=self.settings.concurrency,
-            streaming=streaming,
-            content_filter=content_filter,
-            keep_html=self.settings.keep_html,
-            navigator=self.navigator,
-            listing_pages=self.settings.listing_pages,
-            wait_until=self.settings.browser_settings.wait_until,
-            timeout=self.settings.browser_settings.timeout,
-            settle_delay=self.settings.browser_settings.settle_delay,
-            show_progress=self.settings.show_progress,
-            max_retries=self.settings.max_retries,
-            retry_delay=self.settings.retry_delay,
-        )
-        return runtime, pool
-
-    async def run(self, url: str, filters=None) -> list[dict]:
-        """Crawls ``url`` and collects all extracted content.
+        *,
+        max_pages: Optional[int] = DEFAULT_MAX_PAGES,
+        follow: Literal["site", "page"] = "site",
+        include_urls: Optional[list[str]] = None,
+        exclude_urls: Optional[list[str]] = None,
+        navigator: Optional[NavigatorSettings] = None,
+        filters: Optional[Callable[[dict], bool]] = None,
+    ) -> list[dict]:
+        """Crawls from ``url`` and returns every result.
 
         Args:
-            url (str): The starting URL; the crawl stays within its origin.
-            filters (Optional[Callable[[dict], bool]]): Predicate applied to
-                each extracted content dict post-extraction, pre-collection;
-                items failing it are dropped. See ``onecrawler.filters``.
+            url: Where to start; the crawl stays on its site.
+            max_pages: Pages to keep, at most; None for no cap. Left out, it is
+                50, or every page of ``navigator``'s page range.
+            follow: ``"site"`` follows links across the site; ``"page"`` reads only
+                the start page's links.
+            include_urls: Keep only pages whose path matches one of these patterns,
+                such as ``["/news/*"]``.
+            exclude_urls: Leave out pages whose path matches one of these.
+            navigator: Let its LLM plan the listing pages.
+            filters: Keep only results this returns True for; see
+                ``onecrawler.filters``. A failed page is kept whatever it says.
 
-        Returns:
-            list[dict]: Extracted content dicts, each including its source
-            ``url``.
+        Raises:
+            ValueError: When an argument cannot work, before any page loads.
+            LLMConfigurationError: When the LLM provider refuses the key, model or URL.
         """
         self._ensure_open()
-        runtime, pool = await self._create_runtime(url, content_filter=filters)
+        runtime, pool = await self._create_runtime(
+            url, max_pages, follow, include_urls, exclude_urls, navigator, filters
+        )
         try:
             return await runtime.run()
         finally:
             await pool.close()
+            _log_navigation(runtime)
 
-    async def stream(self, url: str, filters=None) -> AsyncGenerator[dict, None]:
-        """Crawls ``url``, yielding extracted content dicts as they arrive.
-
-        Args:
-            url (str): The starting URL; the crawl stays within its origin.
-            filters (Optional[Callable[[dict], bool]]): Predicate applied to
-                each extracted content dict post-extraction, pre-yield; items
-                failing it are dropped. See ``onecrawler.filters``.
-
-        Yields:
-            dict: An extracted content dict, including its source ``url``.
-        """
+    async def stream(
+        self,
+        url: str,
+        *,
+        max_pages: Optional[int] = DEFAULT_MAX_PAGES,
+        follow: Literal["site", "page"] = "site",
+        include_urls: Optional[list[str]] = None,
+        exclude_urls: Optional[list[str]] = None,
+        navigator: Optional[NavigatorSettings] = None,
+        filters: Optional[Callable[[dict], bool]] = None,
+    ) -> AsyncGenerator[dict, None]:
+        """Crawls from ``url``, yielding each result as it is done; arguments as
+        ``run``."""
         self._ensure_open()
         runtime, pool = await self._create_runtime(
-            url, streaming=True, content_filter=filters
+            url,
+            max_pages,
+            follow,
+            include_urls,
+            exclude_urls,
+            navigator,
+            filters,
+            streaming=True,
         )
         try:
             async for item in runtime.stream():
                 yield item
         finally:
             await pool.close()
+            _log_navigation(runtime)
+
+    async def _create_runtime(
+        self,
+        url: str,
+        max_pages: Optional[int],
+        follow: str,
+        include_urls: Optional[list[str]],
+        exclude_urls: Optional[list[str]],
+        navigator: Optional[NavigatorSettings],
+        filters: Optional[Callable[[dict], bool]],
+        streaming: bool = False,
+    ) -> tuple[CrawlerRuntime, BrowserPool]:
+        """Builds the runtime, checking the scope again after reading the goal, since
+        pages the goal names change the cap."""
+        check_scope(max_pages, follow, navigator, include_urls, exclude_urls)
+        if navigator is not None and follow == "page":
+            raise ValueError(
+                'follow="page" and navigator cannot go together: the navigator '
+                "decides which links to follow"
+            )
+        goal = Goal()
+        if navigator is not None:
+            goal = await read_goal(self._planner(navigator.llm), navigator)
+            filters = _keep_dates(goal, filters)
+        listing_pages = goal.pages
+        if listing_pages and navigator.pages is None:
+            navigator = replace(navigator, pages=listing_pages)
+        max_pages = check_scope(
+            max_pages, follow, navigator, include_urls, exclude_urls
+        )
+
+        parsed = urlparse(url)
+        base_prefix = f"{parsed.scheme}://{parsed.netloc}"
+        scheduler = BFScheduler(url)
+        pool = BrowserPool(self.browser, self.settings.concurrency)
+        await pool.init()
+
+        runtime = CrawlerRuntime(
+            scheduler=scheduler,
+            pool=pool,
+            spider=LinkSpider(base_prefix),
+            reader=self.reader,
+            base_prefix=base_prefix,
+            max_links=max_pages,
+            include_pattern=include_urls,
+            exclude_pattern=exclude_urls,
+            human=self.settings.browser.human,
+            concurrency=self.settings.concurrency,
+            streaming=streaming,
+            content_filter=filters,
+            keep_html=self.settings.keep_html,
+            navigator=self._navigator(navigator, goal.topic),
+            listing_pages=listing_pages,
+            wait_until=self.settings.browser.wait_until,
+            timeout=self.settings.timeout_ms,
+            settle=self.settings.browser.settle,
+            show_progress=self.settings.progress,
+            attempts=self.settings.attempts,
+            start_page_only=follow == "page",
+        )
+        return runtime, pool
+
+    def _navigator(
+        self, navigator: Optional[NavigatorSettings], topic: Optional[str] = None
+    ) -> Optional[Navigator]:
+        if navigator is None:
+            return None
+        return Navigator(
+            self._planner(navigator.llm),
+            max_load_more=navigator.max_load_more,
+            topic=topic,
+        )
+
+    def _planner(self, llm: LLM) -> ModelManager:
+        """The client for ``llm``, made once and kept for every run of this crawler."""
+        if id(llm) not in self._planners:
+            self._planners[id(llm)] = (llm, ModelManager.from_llm(llm, NavigationPlan))
+        return self._planners[id(llm)][1]
+
+
+def _keep_dates(
+    goal: Goal, filters: Optional[Callable[[dict], bool]]
+) -> Optional[Callable[[dict], bool]]:
+    """``filters``, and only pages published within ``goal``'s dates as well."""
+    if not goal.dates:
+        return filters
+    start, end = goal.dates
+    in_dates = by_date(
+        start.isoformat() if start else None, end.isoformat() if end else None
+    )
+    return in_dates if filters is None else AND(filters, in_dates)
+
+
+def _log_navigation(runtime: CrawlerRuntime) -> None:
+    if runtime.planned_by is not None:
+        logger.info("AI navigation: %s", runtime.planned_by.summary())

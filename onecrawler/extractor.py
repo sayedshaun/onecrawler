@@ -11,78 +11,52 @@ import asyncio
 import json
 import logging
 from pathlib import Path
-from typing import AsyncIterator, Iterable, Iterator, List, Optional, Union
+from typing import Union
+from collections.abc import AsyncIterator, Iterable, Iterator
 
-from .crawler.scraper.genai.executor import LLMConfigurationError, LLMStrategy
-from .settings.genai import LLMSettings
+from .crawler.scraper.genai.calls import LLMConfigurationError
+from .crawler.scraper.reader import PageReader, failed_result
+from .settings.crawler import Settings
 
 logger = logging.getLogger(__name__)
 
 Pages = Union[str, Path, Iterable[dict]]
 
-# Keys a saved page's text may be under: Markdown and plain-text crawls write
-# "text"; a Scraper result nests it under "result".
-_TEXT_KEYS = ("markdown", "text", "content")
+_KEPT_KEYS = ("title", "author", "date", "content")
 
 
 class Extractor:
-    """Extracts ``settings.output_schema`` from saved pages with a model.
+    """Fills ``settings.schema`` in from pages a crawl already saved.
 
     A page is a dict with its ``url`` and either the ``html`` a crawl kept
-    (``Settings(keep_html=True)``), which the model reads best, or its ``text``, as any
-    crawl saves it. ``Crawler`` and ``Scraper`` results, and the JSON Lines files the
-    CLI writes, can be passed as they are.
+    (``Settings(keep_html=True)``), which is read as ``settings.content`` says, or its
+    ``text``. ``Crawler`` and ``Scraper`` results, and the JSON Lines files the CLI
+    writes, can be passed as they are.
 
-    Each page yields one record: ``{"url": ..., "result": <output_schema instance>}``,
-    or ``{"url": ..., "error": "..."}`` when the model gave no usable answer, so no
-    page goes missing without a reason.
+    Each page gives one result, with the same keys as a ``Crawler`` result: the
+    schema instance under ``"data"``, or under ``"error"`` why there is none.
 
     Example:
-        >>> async with Extractor(LLMSettings(..., output_schema=Article)) as ex:
-        ...     records = await ex.run("pages.jsonl")
+        >>> settings = Settings(llm=LLM("gpt-4o-mini"), schema=Article, concurrency=2)
+        >>> async with Extractor(settings) as extractor:
+        ...     results = await extractor.run("pages.jsonl")
     """
 
-    def __init__(
-        self,
-        settings: LLMSettings,
-        concurrency: int = 2,
-        max_retries: int = 2,
-        exclude_selectors: Optional[List[str]] = None,
-        strip_links: bool = False,
-    ):
+    def __init__(self, settings: Settings):
         """
         Args:
-            settings: The model to use and the ``output_schema`` to extract.
-            concurrency: Pages sent to the model at once. A local server with one
-                slot wants 1.
-            max_retries: Model calls per page before it is reported as failed.
-            exclude_selectors: CSS selectors to strip from ``html`` before the model
-                reads it.
-            strip_links: Drop link URLs, images and page chrome from ``html`` before
-                the model reads it, as ``Settings.strip_links``.
+            settings: The ``llm`` and ``schema``, and ``concurrency``: pages sent to
+                the model at once. A local server with one slot wants 1.
 
         Raises:
-            ValueError: When ``settings.output_schema`` is missing.
+            ValueError: When ``settings.schema`` is missing.
         """
-        if settings.output_schema is None:
-            raise ValueError("LLMSettings.output_schema is required to extract")
-        if concurrency < 1:
-            raise ValueError("concurrency must be at least 1")
-
-        self.concurrency = concurrency
-        self._strategy = LLMStrategy(
-            provider=settings.provider,
-            model_name=settings.model_name,
-            max_retries=max_retries,
-            api_key=settings.api_key,
-            base_url=settings.base_url,
-            output_schema=settings.output_schema,
-            provider_kwargs=settings.provider_kwargs,
-            timeout=settings.timeout,
-            think=settings.think,
-            exclude_selectors=exclude_selectors,
-            strip_links=strip_links,
-        )
+        if settings.schema is None:
+            raise ValueError(
+                "Extractor needs schema=: Settings(llm=LLM(...), schema=...)"
+            )
+        self.settings = settings
+        self.reader = PageReader(settings)
 
     async def __aenter__(self) -> "Extractor":
         return self
@@ -91,10 +65,10 @@ class Extractor:
         await self.close()
 
     async def close(self) -> None:
-        await self._strategy.close()
+        await self.reader.close()
 
-    async def run(self, pages: Pages) -> List[dict]:
-        """Extracts every page; records come back in the order of ``pages``.
+    async def run(self, pages: Pages) -> list[dict]:
+        """Extracts every page; results come back in the order of ``pages``.
 
         Raises:
             LLMConfigurationError: When the provider refuses the key, model or URL;
@@ -104,7 +78,7 @@ class Extractor:
         return [record for _, record in sorted(indexed, key=lambda item: item[0])]
 
     async def stream(self, pages: Pages) -> AsyncIterator[dict]:
-        """Yields each page's record as it completes.
+        """Yields each page's result as it completes.
 
         Pages are read as they are needed, so a large file is never held whole.
 
@@ -120,7 +94,7 @@ class Extractor:
         try:
             for index, page in enumerate(read_pages(pages)):
                 pending.add(asyncio.create_task(self._extract(index, page)))
-                if len(pending) >= self.concurrency:
+                if len(pending) >= self.settings.concurrency:
                     done, pending = await asyncio.wait(
                         pending, return_when=asyncio.FIRST_COMPLETED
                     )
@@ -139,43 +113,20 @@ class Extractor:
 
     async def _extract(self, index: int, page: dict) -> tuple[int, dict]:
         url = page.get("url")
-        html, text = _content(page)
-        if html is None and text is None:
-            return index, {"url": url, "error": "the page has no html or text"}
-
+        html = page.get("html")
         try:
-            if html is not None:
-                result = await self._strategy.extract(url, html=html)
+            if isinstance(html, str) and html.strip():
+                result = await self.reader.read(url, html)
             else:
-                result = await self._strategy.extract_markdown(text)
+                result = await self.reader.read_text(url, page.get("text"))
+                for key in _KEPT_KEYS:
+                    result[key] = page.get(key)
         except LLMConfigurationError:
             raise
         except Exception as exc:
             logger.warning("Extraction failed for %s: %s", url, exc)
-            return index, {"url": url, "error": f"{type(exc).__name__}: {exc}"}
-
-        if result is None:
-            return index, {
-                "url": url,
-                "error": "the model gave no usable answer; the log says why",
-            }
-        return index, {"url": url, "result": result}
-
-
-def _content(page: dict) -> tuple[Optional[str], Optional[str]]:
-    html = page.get("html")
-    if isinstance(html, str) and html.strip():
-        return html, None
-
-    for source in (page, page.get("result")):
-        if isinstance(source, str) and source.strip():
-            return None, source
-        if isinstance(source, dict):
-            for key in _TEXT_KEYS:
-                value = source.get(key)
-                if isinstance(value, str) and value.strip():
-                    return None, value
-    return None, None
+            return index, failed_result(url, f"{type(exc).__name__}: {exc}")
+        return index, result
 
 
 def read_pages(pages: Pages) -> Iterator[dict]:
@@ -216,10 +167,10 @@ def _read_file(path: Path) -> Iterator[dict]:
 
 
 def to_json(record: dict) -> dict:
-    """Returns ``record`` with its result as plain JSON values, ready to save."""
-    result = record.get("result")
-    if hasattr(result, "model_dump"):
-        return {**record, "result": result.model_dump(mode="json")}
+    """Returns ``record`` with its ``data`` as plain JSON values, ready to save."""
+    data = record.get("data")
+    if hasattr(data, "model_dump"):
+        return {**record, "data": data.model_dump(mode="json")}
     return record
 
 

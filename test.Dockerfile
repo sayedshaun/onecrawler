@@ -1,5 +1,5 @@
 # test.Dockerfile
-# This Dockerfile is used to test OneCrawler across multiple Python versions (3.10 - 3.13)
+# This Dockerfile is used to test OneCrawler across multiple Python versions (3.11 - 3.14)
 # It uses the deadsnakes PPA to provide multiple Python versions on an Ubuntu base.
 
 FROM ubuntu:22.04
@@ -18,7 +18,6 @@ RUN apt-get update && apt-get install -y \
 
 # 2. Install all target Python versions and their venv modules
 RUN apt-get install -y \
-    python3.10 python3.10-venv python3.10-dev \
     python3.11 python3.11-venv python3.11-dev \
     python3.12 python3.12-venv python3.12-dev \
     python3.13 python3.13-venv python3.13-dev \
@@ -42,7 +41,7 @@ RUN apt-get install -y \
 # 6. Create a container-specific test script
 # This script is similar to version_test.sh but specifically targets system-installed pythons
 RUN echo '#!/bin/bash\n\
-VERSIONS=("3.10" "3.11" "3.12" "3.13" "3.14")\n\
+VERSIONS=("3.11" "3.12" "3.13" "3.14")\n\
 ALL_PASSED=true\n\
 \n\
 for VER in "${VERSIONS[@]}"; do\n\

@@ -6,7 +6,12 @@ from typing import Any
 
 
 def _serialize(obj: Any) -> Any:
-    """Convert unsupported objects into serializable Python objects."""
+    """Convert unsupported objects into serializable Python objects.
+
+    Raises:
+        TypeError: For anything else, since returning the object unchanged makes
+            json.dump report a misleading circular reference.
+    """
     if hasattr(obj, "model_dump"):
         return obj.model_dump()
 
@@ -22,9 +27,6 @@ def _serialize(obj: Any) -> Any:
     if isinstance(obj, (set, frozenset)):
         return list(obj)
 
-    # json.dump's `default` must raise (not return obj unchanged) — returning
-    # the same unserializable object back makes the encoder think it found a
-    # circular reference and raise a confusing ValueError instead.
     raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 

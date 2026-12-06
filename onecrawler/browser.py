@@ -7,16 +7,17 @@ from typing import TYPE_CHECKING, Optional
 
 from playwright.async_api import async_playwright
 
-from .settings.browser import BrowserSettings
+from .settings.browser import Browser
 
 if TYPE_CHECKING:
     from .proxy.pool import ProxyPool
-    from .settings.proxy import ProxySettings
+    from .proxy.proxy import Proxy
 
 logger = logging.getLogger(__name__)
 
-# Seconds to wait for a page or context to close before leaving it behind.
 CLOSE_TIMEOUT = 10.0
+
+DEFAULT_TIMEOUT_MS = 30_000
 
 
 async def close_quietly(target) -> None:
@@ -53,7 +54,8 @@ class GoogleChrome:
     zero or one proxy, pages share a single default context as before.
 
     Attributes:
-        settings (BrowserSettings): Configuration for the browser and context.
+        settings (Browser): Configuration for the browser and context.
+        timeout_ms (int): Milliseconds a page action or load may take.
         proxy_pool (Optional[ProxyPool]): Pool of proxies to rotate across pages.
         playwright (Optional[Playwright]): The Playwright instance.
         browser (Optional[Browser]): The Chromium browser instance.
@@ -61,15 +63,20 @@ class GoogleChrome:
     """
 
     def __init__(
-        self, settings: BrowserSettings, proxy_pool: Optional[ProxyPool] = None
+        self,
+        settings: Browser,
+        proxy_pool: Optional[ProxyPool] = None,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
     ):
         """Initializes the GoogleChrome wrapper.
 
         Args:
-            settings (BrowserSettings): The settings to use for the browser.
+            settings (Browser): The settings to use for the browser.
             proxy_pool (Optional[ProxyPool]): Proxies to rotate across pages.
+            timeout_ms (int): Milliseconds a page action or load may take.
         """
         self.settings = settings
+        self.timeout_ms = timeout_ms
         self.proxy_pool = proxy_pool
         self.playwright = None
         self.browser = None
@@ -83,24 +90,21 @@ class GoogleChrome:
         the default one (i.e. more than one proxy is configured)."""
         return bool(self.proxy_pool and len(self.proxy_pool.proxies) > 1)
 
-    def _context_kwargs(self, proxy: Optional[ProxySettings]) -> dict:
-        """Builds the ``browser.new_context()`` kwargs for the given proxy."""
+    def _context_kwargs(self, proxy: Optional[Proxy]) -> dict:
+        """Builds the ``browser.new_context()`` kwargs for the given proxy.
+
+        CSP and HTTPS errors are ignored: a crawl reads pages as they render, broken
+        certificates and strict content policies included.
+        """
         return dict(
             viewport=self.settings.viewport,
-            screen=self.settings.screen,
-            no_viewport=self.settings.no_viewport,
             locale=self.settings.locale,
-            timezone_id=self.settings.timezone_id,
+            timezone_id=self.settings.timezone,
             user_agent=self.settings.user_agent,
-            java_script_enabled=self.settings.java_script_enabled,
-            bypass_csp=self.settings.bypass_csp,
-            ignore_https_errors=self.settings.ignore_https_errors,
-            extra_http_headers=self.settings.extra_http_headers,
-            offline=self.settings.offline,
-            geolocation=self.settings.geolocation,
-            permissions=self.settings.permissions,
+            bypass_csp=True,
+            ignore_https_errors=True,
+            extra_http_headers=self.settings.headers,
             storage_state=self.settings.storage_state,
-            base_url=self.settings.base_url,
             proxy=proxy.as_playwright() if proxy else None,
         )
 
@@ -109,7 +113,8 @@ class GoogleChrome:
 
         If the browser is already started, this method does nothing. It initializes
         the Playwright instance, launches Chromium, and sets up the browser context
-        based on the provided settings.
+        based on the provided settings. A failed launch releases Playwright at once,
+        since no caller would reach close() to stop its driver process.
 
         Returns:
             None
@@ -121,8 +126,6 @@ class GoogleChrome:
 
             self.playwright = await async_playwright().start()
 
-            # A failed launch (no Chromium installed, say) would otherwise leave the
-            # Playwright driver process running, since no caller reaches close().
             try:
                 await self._launch()
             except Exception:
@@ -185,8 +188,8 @@ class GoogleChrome:
 
             page.close = _close_with_context
 
-        page.set_default_timeout(self.settings.timeout)
-        page.set_default_navigation_timeout(self.settings.timeout)
+        page.set_default_timeout(self.timeout_ms)
+        page.set_default_navigation_timeout(self.timeout_ms)
 
         return page
 
@@ -225,18 +228,16 @@ class GoogleChrome:
     async def _launch(self):
         self.browser = await self.playwright.chromium.launch(
             headless=self.settings.headless,
-            slow_mo=self.settings.slow_mo,
             args=self.settings.args,
             executable_path=self.settings.executable_path,
             channel=self.settings.channel,
-            env=self.settings.env,
         )
 
         if self._rotates_proxies():
             self.context = None
             return
 
-        default_proxy = self.settings.proxy
+        default_proxy = None
         if self.proxy_pool and self.proxy_pool.proxies:
             default_proxy = self.proxy_pool.next()
 
