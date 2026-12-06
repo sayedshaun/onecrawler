@@ -97,6 +97,7 @@ class Navigator:
         same_site: SameSite,
         wanted: int,
         max_clicks: Optional[int] = None,
+        stop: Optional[asyncio.Event] = None,
     ) -> Optional[Visit]:
         """Plans the loaded ``page`` and returns what to keep and follow.
 
@@ -136,6 +137,7 @@ class Navigator:
                 lambda html: self._read(plan, html, url, same_site).items,
                 clicks,
                 wanted,
+                stop=stop,
             )
             items, batches = clicked.items, clicked.batches
             logger.debug("Loaded more on %s %d times", url, clicked.clicks)

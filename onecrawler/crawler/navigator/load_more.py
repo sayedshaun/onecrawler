@@ -10,7 +10,7 @@ import asyncio
 import contextlib
 import logging
 from dataclasses import dataclass, field
-from typing import Callable, List
+from typing import Callable, List, Optional
 from urllib.parse import urldefrag
 
 from .dom import attempts
@@ -45,17 +45,23 @@ async def load_more(
     read_items: Callable[[str], List[str]],
     max_clicks: int,
     wanted: int,
+    stop: Optional[asyncio.Event] = None,
 ) -> Clicks:
     """Clicks ``xpath`` until ``wanted`` item links are on the page, a click adds none,
     or ``max_clicks`` is reached.
 
-    ``read_items(html)`` lists the item links in the page's HTML. If a click leaves the
+    ``read_items(html)`` lists the item links in the page's HTML. Clicking ends as soon
+    as ``stop`` is set, such as when the crawl has all it wants. If a click leaves the
     page, the page is loaded again at ``url`` so the caller finds it as it was.
     """
     items = read_items(await page.content())
     result = Clicks(items=items, batches=[list(items)])
     clickable = True
-    while result.clicks < max_clicks and len(result.items) < wanted:
+    while (
+        result.clicks < max_clicks
+        and not (stop is not None and stop.is_set())
+        and len(result.items) < wanted
+    ):
         clicked = clickable and await _click(page, xpath)
         clickable = clicked
         if clicked:

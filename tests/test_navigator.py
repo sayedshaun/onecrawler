@@ -536,7 +536,7 @@ class FakeNavigator:
     def __init__(self, visit):
         self.result, self.seen = visit, []
 
-    async def visit(self, page, url, same_site, wanted, max_clicks=None):
+    async def visit(self, page, url, same_site, wanted, max_clicks=None, stop=None):
         self.seen.append((url, max_clicks))
         result = self.result
         return result(url) if callable(result) else result
@@ -554,6 +554,7 @@ def _runtime(navigator, include=None, listing_pages=None) -> CrawlerRuntime:
     runtime.base_prefix = SITE
     runtime._link_allowed_cache = {}
     runtime.max_links = 10
+    runtime.results = []
     runtime.human = False
     runtime.spider = types.SimpleNamespace(same_origin=same_site)
     runtime.scheduler = types.SimpleNamespace(added=[])

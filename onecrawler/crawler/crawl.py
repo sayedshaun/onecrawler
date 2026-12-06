@@ -419,10 +419,15 @@ class CrawlerRuntime:
                 self.spider.same_origin,
                 wanted=sys.maxsize,
                 max_clicks=max(self.listing_pages[1] - number, 0),
+                stop=self.stop_event,
             )
         else:
             visit = await self.navigator.visit(
-                page, url, self.spider.same_origin, wanted=self.max_links
+                page,
+                url,
+                self.spider.same_origin,
+                wanted=max(self.max_links - len(self.results), 1),
+                stop=self.stop_event,
             )
         if visit is None or visit.kind == "other":
             # Only the start page has no role: with no plan for it, the crawl would
