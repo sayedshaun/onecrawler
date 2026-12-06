@@ -19,7 +19,7 @@ from .link.helper import (
     act_human_before_parse,
     wildcard_link_match,
 )
-from .navigation import PageStatusError, check_status, goto
+from .navigation import PageStatusError, check_status, goto, wait_to_retry
 from .navigator import NavigationPlan, Navigator, page_url
 from .navigator.goal import Goal, read_goal
 from .pool import BrowserPool, BrowserPoolExhausted
@@ -344,6 +344,7 @@ class CrawlerRuntime:
                     if page is not pool_page:
                         await self._close_retry_page(page)
                     return e
+                await wait_to_retry(e, url)
             except Exception as e:
                 self._report(browser, page, loaded=False)
                 if attempt == self.attempts:

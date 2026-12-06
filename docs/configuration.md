@@ -36,7 +36,9 @@ them when it is built, so a wrong value fails before a long crawl begins.
 | `progress` | `False` | Show progress bars |
 
 A page answered with a 4xx status, such as 404, is not tried again; a 5xx answer or a
-load that times out is, through the next proxy when there are several.
+load that times out is, through the next proxy when there are several. A 429 (too many
+requests) or 408 answer is tried again after the wait the server's `Retry-After`
+names, 5 seconds when it names none; a wait over a minute leaves the page out.
 
 ## Crawl Arguments
 
