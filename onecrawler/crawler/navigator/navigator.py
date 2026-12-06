@@ -255,10 +255,16 @@ class Navigator:
             return plan
         if review.item_links.strip():
             fixed = plan.model_copy(update={"item_links": review.item_links})
-            items = read_links(fixed, html, url, same_site).items
-            if len(items) >= MIN_ITEMS and not wrong & set(items):
-                logger.debug("Item links for %s corrected on review", url)
-                return fixed
+            corrected = read_links(fixed, html, url, same_site)
+            if len(corrected.items) >= MIN_ITEMS and not wrong & set(corrected.items):
+                if not fixed.load_more or not await _check_load_more(
+                    page, url, fixed, same_site, corrected
+                ):
+                    logger.debug("Item links for %s corrected on review", url)
+                    return fixed
+                logger.debug(
+                    "Corrected item links for %s miss what load more adds", url
+                )
         logger.debug(
             "Leaving out %d links on %s that are not items: %s",
             len(wrong),
