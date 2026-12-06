@@ -72,15 +72,13 @@ async def human_mouse_move(page: Page) -> None:
         logger.warning(f"Error during human-like mouse movement: {e}")
 
 
-def wildcard_link_match(
-    link: str, base_prefix: str, include_pattern: list[str]
-) -> bool:
+def wildcard_link_match(link: str, base_prefix: str, patterns: list[str]) -> bool:
     """Return True if *link* belongs to the site and matches the section filter.
 
     Args:
         link:             The candidate URL.
         base_prefix:      Site origin, e.g. ``"https://www.example.com"``.
-        include_patterns: Glob patterns tested against the URL *path*.
+        patterns:         Glob patterns tested against the URL *path*.
                           An empty list means "accept everything".
 
     Examples::
@@ -106,7 +104,7 @@ def wildcard_link_match(
     if not isinstance(link, str) or not link.startswith(base_prefix):
         return False
 
-    if include_pattern:
+    if patterns:
         path = urlparse(link).path
-        return any(fnmatchcase(path, pattern) for pattern in include_pattern)
+        return any(fnmatchcase(path, pattern) for pattern in patterns)
     return True

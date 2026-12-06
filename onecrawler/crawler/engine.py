@@ -227,8 +227,8 @@ class LinkExtractor(BaseEngine):
             return await extract_url_from_current_page(
                 url=url,
                 browser=self.browser,
-                include_link_patterns=include_urls,
-                exclude_link_patterns=exclude_urls,
+                include_urls=include_urls,
+                exclude_urls=exclude_urls,
                 max_links=max_pages,
             )
         return [
@@ -267,8 +267,8 @@ class LinkExtractor(BaseEngine):
             spider=LinkSpider(base_prefix),
             base_prefix=base_prefix,
             max_links=max_pages,
-            include_pattern=include_urls,
-            exclude_pattern=exclude_urls,
+            include_urls=include_urls,
+            exclude_urls=exclude_urls,
             human=self.settings.browser.human,
             concurrency=self.settings.concurrency,
             streaming=True,

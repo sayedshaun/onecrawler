@@ -224,7 +224,7 @@ class TestDeepCrawler:
             spider=Spider(),
             base_prefix="https://example.com",
             max_links=1,
-            include_pattern=None,
+            include_urls=None,
             human=False,
             concurrency=1,
         )
@@ -248,7 +248,7 @@ class TestDeepCrawler:
             spider=Spider(),
             base_prefix="https://example.com",
             max_links=0,
-            include_pattern=None,
+            include_urls=None,
             human=False,
             concurrency=1,
         )
@@ -291,7 +291,7 @@ class TestSeedRedirect:
             spider=LinkSpider("https://example.com"),
             base_prefix="https://example.com",
             max_links=1,
-            include_pattern=None,
+            include_urls=None,
             human=False,
             concurrency=1,
         )
@@ -322,7 +322,7 @@ class TestSeedRedirect:
             spider=LinkSpider("https://example.com"),
             base_prefix="https://example.com",
             max_links=10,
-            include_pattern=None,
+            include_urls=None,
             human=False,
             concurrency=1,
         )
@@ -351,7 +351,7 @@ class TestSeedRedirect:
             spider=LinkSpider("https://example.com"),
             base_prefix="https://example.com",
             max_links=1,
-            include_pattern=None,
+            include_urls=None,
             human=False,
             concurrency=1,
         )

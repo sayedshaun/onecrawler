@@ -551,8 +551,8 @@ def _runtime(navigator, include=None, listing_pages=None) -> CrawlerRuntime:
     runtime.listing_pages = listing_pages
     runtime._page_numbers = {}
     runtime.stop_event = asyncio.Event()
-    runtime.include_pattern = include
-    runtime.exclude_pattern = None
+    runtime.include_urls = include
+    runtime.exclude_urls = None
     runtime.base_prefix = SITE
     runtime._link_allowed_cache = {}
     runtime.max_links = 10

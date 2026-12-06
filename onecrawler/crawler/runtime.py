@@ -34,8 +34,8 @@ class CrawlRuntime:
         spider: LinkSpider,
         base_prefix: str,
         max_links: int,
-        include_pattern: list[str] | None = None,
-        exclude_pattern: list[str] | None = None,
+        include_urls: list[str] | None = None,
+        exclude_urls: list[str] | None = None,
         human: bool = False,
         concurrency: int = 5,
         streaming: bool = False,
@@ -48,8 +48,8 @@ class CrawlRuntime:
         self.spider = spider
         self.base_prefix = base_prefix
         self.max_links = max_links
-        self.include_pattern = include_pattern
-        self.exclude_pattern = exclude_pattern
+        self.include_urls = include_urls
+        self.exclude_urls = exclude_urls
         self.human = human
         self.concurrency = concurrency
         self.streaming = streaming
@@ -157,12 +157,12 @@ class CrawlRuntime:
         return cached
 
     def _compute_link_allowed(self, link: str) -> bool:
-        if self.include_pattern and not wildcard_link_match(
-            link, self.base_prefix, self.include_pattern
+        if self.include_urls and not wildcard_link_match(
+            link, self.base_prefix, self.include_urls
         ):
             return False
-        if self.exclude_pattern and wildcard_link_match(
-            link, self.base_prefix, self.exclude_pattern
+        if self.exclude_urls and wildcard_link_match(
+            link, self.base_prefix, self.exclude_urls
         ):
             return False
         return True

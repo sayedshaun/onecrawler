@@ -160,8 +160,8 @@ class TestCrawler:
 
         assert isinstance(kwargs["reader"], FakeReader)
         assert kwargs["max_links"] == 7
-        assert kwargs["include_pattern"] == ["/news/*"]
-        assert kwargs["exclude_pattern"] == ["/tag/*"]
+        assert kwargs["include_urls"] == ["/news/*"]
+        assert kwargs["exclude_urls"] == ["/tag/*"]
         assert kwargs["start_page_only"] is False
         assert kwargs["attempts"] == 2
 
