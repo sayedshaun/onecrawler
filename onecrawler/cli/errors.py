@@ -8,6 +8,8 @@ from typing import Awaitable
 import typer
 from playwright.async_api import Error as PlaywrightError
 
+from ..crawler.navigator.goal import GoalError
+from ..crawler.scraper.genai.calls import LLMConfigurationError
 from .display import error
 
 EXIT_FAILURE = 1
@@ -27,6 +29,9 @@ def run(coroutine: Awaitable[None]) -> None:
     try:
         asyncio.run(coroutine)
     except CommandFailed:
+        raise typer.Exit(EXIT_FAILURE)
+    except (GoalError, LLMConfigurationError) as e:
+        error(str(e))
         raise typer.Exit(EXIT_FAILURE)
     except KeyboardInterrupt:
         error("Interrupted.")

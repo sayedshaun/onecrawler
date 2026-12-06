@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import logging
 import sys
+from dataclasses import replace
 from typing import AsyncGenerator, Callable, Dict, List, Literal, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -9,6 +10,7 @@ from ..browser import DEFAULT_TIMEOUT_MS, GoogleChrome, close_quietly
 from ..settings.crawler import Settings
 from ..settings.llm import LLM
 from ..settings.navigator import Navigator as NavigatorSettings
+from ..filters import AND, by_date
 from ..utils.progress import make_progress_bar
 from .base import BaseEngine
 from .engine import _reason, start_browser
@@ -19,6 +21,7 @@ from .link.helper import (
 )
 from .navigation import PageStatusError, check_status, goto
 from .navigator import NavigationPlan, Navigator, page_url
+from .navigator.goal import Goal, read_goal
 from .pool import BrowserPool, BrowserPoolExhausted
 from .scheduler import BFScheduler
 from .scope import DEFAULT_MAX_PAGES, NO_LIMIT, check_scope
@@ -745,14 +748,28 @@ class Crawler(BaseEngine):
         filters: Optional[Callable[[dict], bool]],
         streaming: bool = False,
     ) -> Tuple[CrawlerRuntime, BrowserPool]:
-        max_pages = check_scope(
-            max_pages, follow, navigator, include_urls, exclude_urls
-        )
+        check_scope(max_pages, follow, navigator, include_urls, exclude_urls)
         if navigator is not None and follow == "page":
             raise ValueError(
                 'follow="page" and navigator cannot go together: the navigator '
                 "decides which links to follow"
             )
+        listing_pages = None
+        if navigator is not None:
+            goal = await read_goal(self._planner(navigator.llm), navigator)
+            listing_pages = goal.pages
+            filters = _keep_dates(goal, filters)
+            if goal.topic:
+                # Choosing items by topic is the next step of this feature.
+                logger.warning(
+                    "Topic %r is read but not yet used to choose items", goal.topic
+                )
+        # The goal may have named pages, which change the cap.
+        if listing_pages and navigator.pages is None:
+            navigator = replace(navigator, pages=listing_pages)
+        max_pages = check_scope(
+            max_pages, follow, navigator, include_urls, exclude_urls
+        )
 
         parsed = urlparse(url)
         base_prefix = f"{parsed.scheme}://{parsed.netloc}"
@@ -775,7 +792,7 @@ class Crawler(BaseEngine):
             content_filter=filters,
             keep_html=self.settings.keep_html,
             navigator=self._navigator(navigator),
-            listing_pages=navigator.pages if navigator else None,
+            listing_pages=listing_pages,
             wait_until=self.settings.browser.wait_until,
             timeout=self.settings.timeout_ms,
             settle=self.settings.browser.settle,
@@ -788,11 +805,28 @@ class Crawler(BaseEngine):
     def _navigator(self, navigator: Optional[NavigatorSettings]) -> Optional[Navigator]:
         if navigator is None:
             return None
-        llm = navigator.llm
+        return Navigator(
+            self._planner(navigator.llm), max_load_more=navigator.max_load_more
+        )
+
+    def _planner(self, llm: LLM) -> ModelManager:
+        """The client for ``llm``, made once and kept for every run of this crawler."""
         if id(llm) not in self._planners:
             self._planners[id(llm)] = (llm, ModelManager.from_llm(llm, NavigationPlan))
-        _, planner = self._planners[id(llm)]
-        return Navigator(planner, max_load_more=navigator.max_load_more)
+        return self._planners[id(llm)][1]
+
+
+def _keep_dates(
+    goal: Goal, filters: Optional[Callable[[dict], bool]]
+) -> Optional[Callable[[dict], bool]]:
+    """``filters``, and only pages published within ``goal``'s dates as well."""
+    if not goal.dates:
+        return filters
+    start, end = goal.dates
+    in_dates = by_date(
+        start.isoformat() if start else None, end.isoformat() if end else None
+    )
+    return in_dates if filters is None else AND(filters, in_dates)
 
 
 def _log_navigation(runtime: CrawlerRuntime) -> None:

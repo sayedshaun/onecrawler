@@ -176,8 +176,31 @@ async with Crawler(Settings()) as crawler:
 | Field | Default | Use it for |
 | --- | --- | --- |
 | `llm` | required | The model that plans. It may differ from `Settings.llm`: a small model plans well, while filling a schema may want a larger one; pass the same `LLM` to use one model for both |
+| `goal` | `None` | What to keep, in words: `"news from 2020"`, `"pages 5 to 20"`. The model reads it once, before any page loads, and the log says what it understood |
 | `pages` | `None` | Keep only the items on these pages of the start list, first and last included: `(10, 15)`. Pages are counted along the next-page link and "load more" clicks; the crawl stops at the last one |
 | `max_load_more` | `20` | Clicks, at most, on a list's "load more" control |
+
+### Saying what to keep in words
+
+```python
+navigator = Navigator(llm=llm, goal="news from March 2020, pages 5 to 20")
+```
+
+```
+INFO Goal 'news from March 2020, pages 5 to 20' understood as: dates=2020-03-01 to 2020-03-31, pages=5-20
+```
+
+Pages the goal names work like `pages=`, and `pages=` given too wins over them, so
+`Navigator(llm=llm, goal="...", pages=(1, 3))` always keeps pages 1 to 3. Dates the
+goal names work like `filters.by_date`, added to any `filters` you pass. A part of the
+goal that does not read, such as a range running backwards, is left out with a
+warning; a topic is read and logged, but not yet used to choose items. If the model gives no reading at all, the crawl stops with `GoalError` before
+any page loads, rather than keep the wrong pages.
+
+Dates are checked on each item page after it is read, against the publication date
+found on it: items outside the range, or with no date found, are not kept and do not
+count toward `max_pages`, but the crawl still opens them. On a list that runs newest first, a range
+far back is reached only after the newer items.
 
 `include_urls` and `exclude_urls` then filter the items kept, not the listing pages
 that lead to them. A `schema`, if set, is still used to read each item page. See the
