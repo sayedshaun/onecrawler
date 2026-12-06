@@ -13,7 +13,7 @@ base_module = load_module("onecrawler.crawler.base", "onecrawler/crawler/base.py
 decorator_module = load_module(
     "tests.loaded_decorator", "onecrawler/utils/decorator.py"
 )
-writter_module = load_module("tests.loaded_writter", "onecrawler/utils/writter.py")
+writer_module = load_module("tests.loaded_writer", "onecrawler/utils/writer.py")
 
 
 class Engine(base_module.BaseEngine):
@@ -76,7 +76,7 @@ class TestUtilsAndBase:
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "data.json"
 
-            writter_module.dump_json({"name": "Onecrawler"}, str(target))
+            writer_module.dump_json({"name": "Onecrawler"}, str(target))
 
             assert json.loads(target.read_text(encoding="utf-8")) == {
                 "name": "Onecrawler"

@@ -80,60 +80,18 @@ def load_module(name: str, relative_path: str):
 
 
 def load_settings_modules():
-    ensure_package("onecrawler")
-    ensure_package("onecrawler.settings")
-    ensure_package("onecrawler.proxy")
+    """The browser, llm and crawler settings modules."""
+    import onecrawler.settings.browser as browser
+    import onecrawler.settings.crawler as crawler
+    import onecrawler.settings.llm as llm
 
-    # Load proxy modules first
-    load_module(
-        "onecrawler.settings.proxy",
-        "onecrawler/settings/proxy.py",
-    )
-    load_module(
-        "onecrawler.proxy.pool",
-        "onecrawler/proxy/pool.py",
-    )
-    load_module(
-        "onecrawler.proxy",
-        "onecrawler/proxy/__init__.py",
-    )
-
-    # Then load other settings modules
-    browser = load_module(
-        "onecrawler.settings.browser",
-        "onecrawler/settings/browser.py",
-    )
-
-    genai = load_module(
-        "onecrawler.settings.genai",
-        "onecrawler/settings/genai.py",
-    )
-
-    load_module(
-        "onecrawler.settings.simulation",
-        "onecrawler/settings/simulation.py",
-    )
-
-    crawler = load_module(
-        "onecrawler.settings.crawler",
-        "onecrawler/settings/crawler.py",
-    )
-
-    return browser, genai, crawler
+    return browser, llm, crawler
 
 
 def load_link_modules():
-    ensure_package("onecrawler")
-    ensure_package("onecrawler.settings")
-    ensure_package("onecrawler.crawler")
-    ensure_package("onecrawler.crawler.link")
-    load_module("onecrawler.settings.simulation", "onecrawler/settings/simulation.py")
-    helper = load_module(
-        "onecrawler.crawler.link.helper", "onecrawler/crawler/link/helper.py"
-    )
-    deep = load_module(
-        "onecrawler.crawler.link.deep", "onecrawler/crawler/link/deep.py"
-    )
+    import onecrawler.crawler.link.deep as deep
+    import onecrawler.crawler.link.helper as helper
+
     return helper, deep
 
 

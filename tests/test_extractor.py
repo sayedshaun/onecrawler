@@ -3,11 +3,12 @@ it."""
 
 import asyncio
 import json
-import types
+
 import pytest
 from pydantic import BaseModel
 
-from onecrawler import Extractor, LLMConfigurationError, LLMSettings
+from onecrawler import LLM, Extractor, LLMConfigurationError, Settings
+from onecrawler.crawler.scraper.reader import NO_ANSWER, NO_TEXT, new_result
 from onecrawler.extractor import read_pages, to_json
 from tests.test_genai_extraction import FakePage, _runtime, _scraper
 
@@ -16,18 +17,14 @@ class Article(BaseModel):
     title: str
 
 
-def _settings(**kwargs) -> LLMSettings:
-    return LLMSettings(
-        provider="openai",
-        model_name="m",
-        base_url="http://llm.test/v1",
-        output_schema=Article,
-        **kwargs,
+def _settings(**kwargs) -> Settings:
+    return Settings(
+        llm=LLM("m", base_url="http://llm.test/v1"), schema=Article, **kwargs
     )
 
 
 class FakeModel:
-    """Stands in for the strategy: answers from the page it was given."""
+    """Stands in for the LLM: answers from the text it was given."""
 
     def __init__(self, delays=None, fail=(), refuse=False):
         self.delays = delays or {}
@@ -35,27 +32,17 @@ class FakeModel:
         self.refuse = refuse
         self.seen = []
 
-    async def extract(self, url, html=None):
-        self.seen.append(("html", url))
-        return await self._answer(url)
-
-    async def extract_markdown(self, markdown):
-        self.seen.append(("text", markdown))
-        return await self._answer(markdown)
-
-    async def _answer(self, key):
+    async def extract(self, text):
+        self.seen.append(text)
         if self.refuse:
             raise LLMConfigurationError("401 Unauthorized")
-        await asyncio.sleep(self.delays.get(key, 0))
-        return None if key in self.fail else Article(title=key)
-
-    async def close(self):
-        pass
+        await asyncio.sleep(self.delays.get(text, 0))
+        return None if text in self.fail else Article(title=text)
 
 
 def _extractor(model: FakeModel, **kwargs) -> Extractor:
-    extractor = Extractor(_settings(), **kwargs)
-    extractor._strategy = model
+    extractor = Extractor(_settings(**kwargs))
+    extractor.reader.extract = model.extract
     return extractor
 
 
@@ -63,21 +50,32 @@ class TestExtractor:
     async def test_html_is_read_in_preference_to_text(self):
         model = FakeModel()
         pages = [
-            {"url": "a", "html": "<h1>a</h1>", "text": "a"},
+            {"url": "a", "html": "<h1>a</h1>", "text": "ignored"},
             {"url": "b", "text": "b"},
-            {"url": "c", "result": {"text": "c"}},
-            {"url": "d", "result": "d"},
         ]
 
         records = await _extractor(model).run(pages)
 
-        assert model.seen == [
-            ("html", "a"),
-            ("text", "b"),
-            ("text", "c"),
-            ("text", "d"),
+        assert sorted(model.seen) == ["# a", "b"]
+        assert [r["data"] for r in records] == [
+            Article(title="# a"),
+            Article(title="b"),
         ]
-        assert [r["result"] for r in records] == [Article(title=k) for k in "abcd"]
+
+    async def test_a_saved_page_keeps_what_it_says_about_itself(self):
+        page = {"url": "a", "title": "A", "author": "Ann", "date": "2026-01-02"}
+        page.update(content="article", text="a")
+
+        [record] = await _extractor(FakeModel()).run([page])
+
+        assert record == new_result(
+            "a",
+            title="A",
+            author="Ann",
+            date="2026-01-02",
+            content="article",
+            data=Article(title="a"),
+        )
 
     async def test_run_keeps_the_order_of_the_pages(self):
         model = FakeModel(delays={"a": 0.05})
@@ -102,9 +100,21 @@ class TestExtractor:
 
         records = await _extractor(model).run(pages)
 
-        assert [("error" in r) for r in records] == [False, True, False, True]
-        assert "no usable answer" in records[1]["error"]
-        assert "no html or text" in records[3]["error"]
+        assert [r["error"] for r in records] == [None, NO_ANSWER, None, NO_TEXT]
+        assert [r["data"] is None for r in records] == [False, True, False, True]
+
+    async def test_an_unexpected_error_fails_only_its_page(self):
+        model = FakeModel()
+        extractor = _extractor(model)
+
+        async def broken(text):
+            raise RuntimeError("boom")
+
+        extractor.reader.extract = broken
+
+        [record] = await extractor.run([{"url": "a", "text": "a"}])
+
+        assert record["error"] == "RuntimeError: boom"
 
     async def test_a_configuration_error_stops_the_run(self):
         extractor = _extractor(FakeModel(refuse=True))
@@ -116,13 +126,13 @@ class TestExtractor:
         in_flight, peak = 0, 0
 
         class Counting(FakeModel):
-            async def _answer(self, key):
+            async def extract(self, text):
                 nonlocal in_flight, peak
                 in_flight += 1
                 peak = max(peak, in_flight)
                 await asyncio.sleep(0.01)
                 in_flight -= 1
-                return Article(title=key)
+                return Article(title=text)
 
         pages = [{"url": str(n), "text": str(n)} for n in range(10)]
         await _extractor(Counting(), concurrency=2).run(pages)
@@ -130,8 +140,8 @@ class TestExtractor:
         assert peak == 2
 
     def test_a_schema_is_required(self):
-        with pytest.raises(ValueError, match="output_schema"):
-            Extractor(LLMSettings(provider="openai", model_name="m", base_url="x"))
+        with pytest.raises(ValueError, match="Extractor needs schema="):
+            Extractor(Settings(llm=LLM("m", base_url="x")))
 
 
 class TestReadingPages:
@@ -155,48 +165,45 @@ class TestReadingPages:
             list(read_pages(path))
 
     def test_a_result_is_saved_as_plain_json(self):
-        record = {"url": "a", "result": Article(title="x")}
+        record = new_result("a", data=Article(title="x"))
 
-        assert to_json(record) == {"url": "a", "result": {"title": "x"}}
+        assert to_json(record) == new_result("a", data={"title": "x"})
+
+    def test_a_result_without_data_is_saved_as_it_is(self):
+        record = new_result("a", error=NO_ANSWER)
+
+        assert to_json(record) == record
 
 
 class TestKeepingHtml:
-    async def test_the_crawler_keeps_the_html_it_extracted_from(self):
-        async def extract(url, html=None):
-            return {"title": "Hello"}
+    async def test_the_crawler_keeps_the_html_it_read(self):
+        async def read(url, html):
+            return new_result(url, title="Hello", text="x")
 
-        runtime = _runtime(extract)
+        runtime = _runtime(read)
         runtime.keep_html = True
 
         await runtime._extract_and_store("https://example.com", FakePage())
 
         assert runtime.content == [
-            {"title": "Hello", "url": "https://example.com", "html": "<p>x</p>"}
+            new_result("https://example.com", title="Hello", text="x", html="<p>x</p>")
         ]
 
     async def test_the_scraper_loads_the_page_once_and_keeps_its_html(self):
         seen = []
 
-        async def extract(url, html=None):
+        async def read(url, html):
             seen.append(html)
-            return "text"
+            return new_result(url, text="text")
 
-        scraper = _scraper(types.SimpleNamespace(extract=extract), timeout=5)
-        scraper.settings.keep_html = True
+        scraper = _scraper(read, keep_html=True)
 
-        async def load_html(url):
-            return "<p>page</p>"
-
-        scraper._load_html = load_html
-
-        item = await scraper._process("https://example.com")
+        result = await scraper._scrape("https://example.com")
 
         assert seen == ["<p>page</p>"]
-        assert item == {
-            "url": "https://example.com",
-            "result": "text",
-            "html": "<p>page</p>",
-        }
+        assert result == new_result(
+            "https://example.com", text="text", html="<p>page</p>"
+        )
 
 
 def test_a_list_of_results_can_be_passed_as_it_is():

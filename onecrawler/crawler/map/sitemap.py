@@ -23,6 +23,17 @@ from .helper import (
     normalize_url,
 )
 
+# URLs a sitemap run returns when no max_urls is given.
+DEFAULT_MAX_URLS = 500
+
+# Seconds between tries of a sitemap request that failed.
+RETRY_DELAY = 1
+
+SITEMAP_USER_AGENT = (
+    "Mozilla/5.0 (compatible; UniversalURLFetcher/1.0; "
+    "+https://github.com/sayedshaun/onecrawler)"
+)
+
 # Sitemaps are untrusted, potentially attacker-controlled XML — disable entity
 # resolution/DTD loading to prevent XXE (local file disclosure via external
 # entities), and never allow network access from within a parse.
@@ -535,18 +546,50 @@ class HTMLCrawler:
 
 
 class SiteMap:
-    """The high-level orchestrator for site discovery.
+    """Finds a site's URLs from its sitemaps, without loading the pages.
 
-    Combines robots.txt parsing, common path probing, XML sitemap traversal,
-    and HTML crawling to find all relevant URLs on a site.
+    Combines robots.txt, common sitemap paths and XML sitemap traversal, and crawls
+    the site's HTML when it has no sitemap. Which URLs to keep is given to ``run()``;
+    how to look for them is given here. ``concurrency``, ``timeout``, ``retries`` and
+    ``proxies`` come from ``settings``.
 
-    Attributes:
-        settings (Settings): Configuration settings.
+    Example:
+        ```python
+        sitemap = SiteMap(Settings())
+        urls = await sitemap.run("https://example.com", max_urls=1000)
+        ```
     """
 
-    def __init__(self, settings: Settings):
-        """Initializes SiteMap."""
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        follow_index: bool = True,
+        html_fallback: bool = True,
+        max_depth: int = 3,
+        respect_robots: bool = True,
+        deduplicate: bool = True,
+        user_agent: str = SITEMAP_USER_AGENT,
+    ):
+        """
+        Args:
+            settings: Concurrency, timeout, retries, proxies and progress bars.
+            follow_index: Whether to follow sitemap index files to their sitemaps.
+            html_fallback: Whether to crawl the site's HTML when it has no sitemap.
+            max_depth: Links deep, at most, that crawl follows.
+            respect_robots: Whether to leave out URLs robots.txt disallows.
+            deduplicate: Whether to drop URLs that differ only in form.
+            user_agent: The user agent sitemap requests send.
+        """
+        if max_depth < 0:
+            raise ValueError(f"max_depth must be >= 0, got {max_depth}")
         self.settings = settings
+        self.follow_index = follow_index
+        self.html_fallback = html_fallback
+        self.max_depth = max_depth
+        self.respect_robots = respect_robots
+        self.deduplicate = deduplicate
+        self.user_agent = user_agent
 
     @staticmethod
     def _parse_lastmod(lastmod: Optional[str]) -> Optional[date]:
@@ -570,25 +613,48 @@ class SiteMap:
                 continue
         return None
 
-    async def run(self, url: str) -> List[str]:
-        """Runs the universal sitemap discovery process.
+    async def run(
+        self,
+        url: str,
+        *,
+        max_urls: int = DEFAULT_MAX_URLS,
+        include_urls: Optional[List[str]] = None,
+        start_date: Optional[date] = None,
+        end_date: Optional[date] = None,
+        strict_dates: bool = False,
+    ) -> List[str]:
+        """Finds the site's URLs.
 
         Args:
-            url (str): The starting URL.
+            url: The site, or any page of it.
+            max_urls: URLs to return, at most. A site with no sitemap is crawled
+                until this many are found.
+            include_urls: Keep only URLs whose path matches one of these patterns,
+                such as ``["/news/*"]``.
+            start_date: Keep only URLs a sitemap dates on or after this day.
+            end_date: Keep only URLs a sitemap dates on or before this day.
+            strict_dates: Whether to leave out URLs a sitemap gives no date, when a
+                date range is set.
 
         Returns:
-            List[str]: A list of discovered absolute internal URLs.
+            The URLs found, absolute.
         """
+        if max_urls < 0:
+            raise ValueError(f"max_urls must be >= 0, got {max_urls}")
+        if isinstance(include_urls, str):
+            raise ValueError(
+                f"include_urls must be a list of patterns, such as [{include_urls!r}]"
+            )
         base_url = self._normalize_base(url)
 
         strategies_used: list[str] = []
         all_records: list[URLRecord] = []
 
         pbar = make_progress_bar(
-            total=self.settings.link_extraction_limit,
+            total=max_urls,
             desc="Sitemap Discovery",
             unit="url",
-            show_progress=self.settings.show_progress,
+            show_progress=self.settings.progress,
         )
 
         def _bump(n: int = 1) -> None:
@@ -599,17 +665,17 @@ class SiteMap:
         try:
             async with HTTPClient(
                 self.settings.concurrency,
-                self.settings.request_timeout,
-                self.settings.sitemap.user_agent,
-                self.settings.max_retries,
-                self.settings.retry_delay,
-                self.settings.create_proxy_pool(),
+                self.settings.timeout,
+                self.user_agent,
+                self.settings.attempts,
+                RETRY_DELAY,
+                ProxyPool.from_urls(self.settings.proxies),
             ) as client:
                 robots = RobotsParser(client)
                 sitemap_parser = SitemapParser(
                     client,
                     self.settings.concurrency,
-                    follow_index=self.settings.sitemap.follow_index,
+                    follow_index=self.follow_index,
                 )
 
                 sitemap_urls = await robots.fetch_sitemaps(base_url)
@@ -644,15 +710,14 @@ class SiteMap:
                     # which can trivially drop the vast majority of records), so
                     # the overfetch margin below is expected to absorb them too.
                     filters_may_shrink_results = (
-                        self.settings.sitemap.start_date is not None
-                        or self.settings.sitemap.end_date is not None
-                        or bool(self.settings.include_link_patterns)
+                        start_date is not None
+                        or end_date is not None
+                        or bool(include_urls)
                     )
                     target_count = (
                         None
                         if filters_may_shrink_results
-                        else self.settings.link_extraction_limit
-                        * _SITEMAP_LIMIT_OVERFETCH_FACTOR
+                        else max_urls * _SITEMAP_LIMIT_OVERFETCH_FACTOR
                     )
 
                     records, _ = await sitemap_parser.parse_all(
@@ -660,21 +725,21 @@ class SiteMap:
                     )
                     all_records.extend(records)
 
-                if not all_records and self.settings.sitemap.html_fallback:
+                if not all_records and self.html_fallback:
                     strategies_used.append("html_crawl")
                     crawler = HTMLCrawler(
                         client,
                         self.settings.concurrency,
-                        self.settings.sitemap.max_pages,
-                        self.settings.sitemap.max_depth,
-                        robots=robots if self.settings.sitemap.respect_robots else None,
+                        max_urls,
+                        self.max_depth,
+                        robots=robots if self.respect_robots else None,
                     )
                     crawl_records = await crawler.crawl(base_url, on_record=_bump)
                     all_records.extend(crawl_records)
 
                 # Respect robots.txt for sitemap-sourced URLs too (the HTML crawl
                 # fallback above already gates each fetch as it happens).
-                if self.settings.sitemap.respect_robots and all_records:
+                if self.respect_robots and all_records:
                     allowed_flags = await asyncio.gather(
                         *(robots.is_allowed(rec.url, base_url) for rec in all_records)
                     )
@@ -686,15 +751,12 @@ class SiteMap:
 
         logging.info(f"Strategies used: {strategies_used}")
 
-        start_date = self.settings.sitemap.start_date
-        end_date = self.settings.sitemap.end_date
-        strict_date_filter = self.settings.sitemap.strict_date_filter
         if start_date is not None or end_date is not None:
             filtered: list[URLRecord] = []
             for rec in all_records:
                 lm = self._parse_lastmod(rec.lastmod)
                 if lm is None:
-                    if not strict_date_filter:
+                    if not strict_dates:
                         filtered.append(rec)
                     continue
                 if start_date is not None and lm < start_date:
@@ -706,16 +768,14 @@ class SiteMap:
 
         all_records = [r for r in all_records if not is_xml_url(r.url)]
 
-        if self.settings.include_link_patterns:
+        if include_urls:
             all_records = [
                 r
                 for r in all_records
-                if wildcard_link_match(
-                    r.url, base_url, self.settings.include_link_patterns
-                )
+                if wildcard_link_match(r.url, base_url, include_urls)
             ]
 
-        if self.settings.sitemap.deduplicate:
+        if self.deduplicate:
             seen: set[str] = set()
             deduped: list[URLRecord] = []
             for rec in all_records:
@@ -725,8 +785,7 @@ class SiteMap:
                     deduped.append(rec)
             all_records = deduped
 
-        if len(all_records) > self.settings.link_extraction_limit:
-            all_records = all_records[: self.settings.link_extraction_limit]
+        all_records = all_records[:max_urls]
 
         return [rec.url for rec in all_records]
 

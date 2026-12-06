@@ -221,9 +221,8 @@ class TestDeepCrawler:
             spider=Spider(),
             base_prefix="https://example.com",
             max_links=1,
-            human_behavior_settings=deep_module.HumanBehaviorSettings(),
             include_pattern=None,
-            enable_human_behaviors=False,
+            human=False,
             concurrency=1,
         )
 
@@ -246,9 +245,8 @@ class TestDeepCrawler:
             spider=Spider(),
             base_prefix="https://example.com",
             max_links=0,
-            human_behavior_settings=deep_module.HumanBehaviorSettings(),
             include_pattern=None,
-            enable_human_behaviors=False,
+            human=False,
             concurrency=1,
         )
 
@@ -290,9 +288,8 @@ class TestSeedRedirect:
             spider=deep_module.LinkSpider("https://example.com"),
             base_prefix="https://example.com",
             max_links=1,
-            human_behavior_settings=deep_module.HumanBehaviorSettings(),
             include_pattern=None,
-            enable_human_behaviors=False,
+            human=False,
             concurrency=1,
         )
 
@@ -322,9 +319,8 @@ class TestSeedRedirect:
             spider=deep_module.LinkSpider("https://example.com"),
             base_prefix="https://example.com",
             max_links=10,
-            human_behavior_settings=deep_module.HumanBehaviorSettings(),
             include_pattern=None,
-            enable_human_behaviors=False,
+            human=False,
             concurrency=1,
         )
 
@@ -352,9 +348,8 @@ class TestSeedRedirect:
             spider=deep_module.LinkSpider("https://example.com"),
             base_prefix="https://example.com",
             max_links=1,
-            human_behavior_settings=deep_module.HumanBehaviorSettings(),
             include_pattern=None,
-            enable_human_behaviors=False,
+            human=False,
             concurrency=1,
         )
 

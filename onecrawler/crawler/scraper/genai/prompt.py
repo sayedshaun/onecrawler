@@ -1,6 +1,6 @@
-"""Prompt templates for the GenAI extraction strategy.
+"""Prompt templates for schema extraction.
 
-Keeping prompts here (rather than inline in ``executor.py``) makes them easy to find,
+Keeping prompts here (rather than inline in ``reader.py``) makes them easy to find,
 review, and tweak without touching pipeline logic.
 
 The instructions travel as the system prompt and the page as the user message, fenced in

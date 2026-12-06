@@ -36,6 +36,7 @@ dependencies = [
     "typer>=0.29",
     "rich>=15",
     "deepharness>=0.4.0",
+    "cssselect>=1.2",
 ]
 
 [project.scripts]

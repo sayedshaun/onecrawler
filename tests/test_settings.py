@@ -1,110 +1,151 @@
 import pytest
+from pydantic import BaseModel
 
 from tests._support import load_settings_modules
 
-browser_module, genai_module, crawler_module = load_settings_modules()
+browser_module, llm_module, crawler_module = load_settings_modules()
+
+Settings = crawler_module.Settings
+Browser = browser_module.Browser
+LLM = llm_module.LLM
 
 
-class TestCrawlerSettings:
+class Article(BaseModel):
+    title: str
+
+
+class TestSettings:
     def test_defaults_create_independent_browser_settings(self):
-        first = crawler_module.Settings()
-        second = crawler_module.Settings()
+        first = Settings()
+        second = Settings()
 
-        first.browser_settings.args.append("--first-only")
+        first.browser.args.append("--first-only")
 
-        assert "--first-only" in first.browser_settings.args
-        assert "--first-only" not in second.browser_settings.args
+        assert "--first-only" in first.browser.args
+        assert "--first-only" not in second.browser.args
 
-    @pytest.mark.parametrize("output_format", ["xml", "xmltei"])
-    def test_only_json_and_markdown_are_output_formats(self, output_format):
-        with pytest.raises(ValueError, match="scraping_output_format"):
-            crawler_module.Settings(scraping_output_format=output_format)
+    def test_fields_are_keyword_only(self):
+        with pytest.raises(TypeError):
+            Settings("article")
 
-    @pytest.mark.parametrize("pages", [(0, 3), (5, 2)])
-    def test_listing_pages_must_count_from_one_upwards(self, pages):
-        with pytest.raises(ValueError, match="listing_pages"):
-            crawler_module.Settings(listing_pages=pages)
+    @pytest.mark.parametrize("old", ["scraping_strategy", "browser_settings", "genai"])
+    def test_old_names_are_refused(self, old):
+        with pytest.raises(TypeError):
+            Settings(**{old: None})
 
-    def test_the_page_limit_defaults_to_50(self):
-        assert crawler_module.Settings().link_extraction_limit == 50
+    @pytest.mark.parametrize("content", ["markdown", "json", "xml"])
+    def test_content_is_article_or_page(self, content):
+        with pytest.raises(ValueError, match="content must be"):
+            Settings(content=content)
 
-    def test_a_page_range_lifts_the_default_limit(self):
-        settings = crawler_module.Settings(listing_pages=(245, 250))
+    def test_schema_needs_an_llm(self):
+        with pytest.raises(ValueError, match="schema needs llm="):
+            Settings(schema=Article)
 
-        assert settings.link_extraction_limit == crawler_module.NO_LIMIT
+    def test_schema_must_be_a_pydantic_model(self):
+        with pytest.raises(ValueError, match="Pydantic model class"):
+            Settings(llm=LLM("m"), schema=dict)
 
-    def test_a_limit_given_with_a_page_range_still_caps_it(self):
-        settings = crawler_module.Settings(
-            listing_pages=(245, 250), link_extraction_limit=30
-        )
+    def test_schema_with_an_llm_is_accepted(self):
+        llm = LLM("m", base_url="http://llm.test/v1")
+        settings = Settings(llm=llm, schema=Article)
 
-        assert settings.link_extraction_limit == 30
+        assert settings.schema is Article
+        assert settings.llm is llm
 
-    def test_genai_strategy_requires_genai_settings(self):
-        with pytest.raises(ValueError, match="genai settings is required"):
-            crawler_module.Settings(scraping_strategy="genai")
+    def test_timeout_is_seconds(self):
+        settings = Settings(timeout=2.5)
 
-    def test_genai_strategy_requires_json_output(self):
-        settings = genai_module.LLMSettings(
-            provider="openai",
-            model_name="test-model",
-            api_key="test-key",
-        )
+        assert settings.timeout_ms == 2500
 
-        with pytest.raises(ValueError, match="only supports JSON"):
-            crawler_module.Settings(
-                scraping_strategy="genai",
-                scraping_output_format="markdown",
-                genai=settings,
-            )
+    def test_a_timeout_in_milliseconds_is_caught(self):
+        with pytest.raises(
+            ValueError, match="timeout is in seconds; 30000 is over 8 hours"
+        ):
+            Settings(timeout=30000)
 
-    def test_valid_genai_settings_are_accepted(self):
-        genai_settings = genai_module.LLMSettings(
-            provider="google",
-            model_name="gemini-test",
-            api_key="test-key",
-        )
+    @pytest.mark.parametrize(
+        "field, value", [("concurrency", 0), ("timeout", 0), ("retries", -1)]
+    )
+    def test_out_of_range_numbers_are_refused(self, field, value):
+        with pytest.raises(ValueError, match=field):
+            Settings(**{field: value})
 
-        settings = crawler_module.Settings(
-            scraping_strategy="genai", genai=genai_settings
-        )
+    def test_attempts_are_the_first_and_the_retries(self):
+        assert Settings().attempts == 2
+        assert Settings(retries=0).attempts == 1
 
-        assert settings.genai == genai_settings
-        assert settings.scraping_output_format == "json"
+    def test_proxies_are_urls(self):
+        settings = Settings(proxies=["http://user:pass@proxy.test:8080"])
 
-    def test_sitemap_date_filters_live_in_sitemap_settings(self):
-        from datetime import date
+        assert settings.proxies == ["http://user:pass@proxy.test:8080"]
 
-        settings = crawler_module.Settings(
-            sitemap=crawler_module.SitemapSettings(
-                start_date=date(2024, 1, 1),
-                end_date=date(2024, 12, 31),
-                strict_date_filter=True,
-            )
-        )
+    def test_a_proxy_that_is_not_a_url_is_refused(self):
+        with pytest.raises(ValueError, match="a proxy must be a URL"):
+            Settings(proxies=["proxy.test"])
 
-        assert settings.sitemap.start_date == date(2024, 1, 1)
-        assert settings.sitemap.end_date == date(2024, 12, 31)
-        assert settings.sitemap.strict_date_filter is True
-        assert not hasattr(settings, "start_date")
-        assert not hasattr(settings, "end_date")
-        assert not hasattr(settings, "strict_date_filter")
+    def test_progress_is_off_by_default(self):
+        assert Settings().progress is False
 
-    def test_single_proxy_via_one_element_list(self):
-        proxy = browser_module.ProxySettings(server="http://proxy.example:8080")
 
-        settings = crawler_module.Settings(proxies=[proxy])
-        pool = settings.create_proxy_pool()
+class TestBrowser:
+    def test_fields_are_keyword_only(self):
+        with pytest.raises(TypeError):
+            Browser(False)
 
-        assert pool.next() == proxy
+    def test_wait_until_must_be_a_load_event(self):
+        with pytest.raises(ValueError, match="wait_until"):
+            Browser(wait_until="idle")
 
-    def test_multiple_proxies_use_round_robin_pool(self):
-        first = browser_module.ProxySettings(server="http://proxy-1.example:8080")
-        second = browser_module.ProxySettings(server="http://proxy-2.example:8080")
+    def test_settle_in_milliseconds_is_caught(self):
+        with pytest.raises(ValueError, match="settle is in seconds"):
+            Browser(settle=1500)
 
-        settings = crawler_module.Settings(proxies=[first, second])
-        pool = settings.create_proxy_pool()
+    def test_settle_cannot_be_negative(self):
+        with pytest.raises(ValueError, match="settle"):
+            Browser(settle=-1)
 
-        assert pool.next() == first
-        assert pool.next() == second
-        assert pool.next() == first
+
+class TestLLM:
+    def test_the_name_is_positional_and_the_rest_keyword_only(self):
+        llm = LLM("gpt-test", base_url="http://llm.test/v1")
+
+        assert llm.name == "gpt-test"
+        with pytest.raises(TypeError):
+            LLM("gpt-test", "http://llm.test/v1")
+
+    def test_a_name_is_required(self):
+        with pytest.raises(ValueError, match="model name"):
+            LLM("")
+
+    def test_an_unknown_provider_is_refused(self):
+        with pytest.raises(ValueError, match="provider"):
+            LLM("m", provider="anthropic")
+
+    def test_the_key_falls_back_to_the_environment(self, monkeypatch):
+        monkeypatch.setenv("ONECRAWLER_API_KEY", "from-env")
+
+        assert LLM("m").api_key == "from-env"
+        assert LLM("m", api_key="given").api_key == "given"
+
+
+class TestNavigator:
+    def test_pages_count_from_one(self):
+        from onecrawler.settings import Navigator
+
+        with pytest.raises(ValueError, match="pages count from 1"):
+            Navigator(llm=LLM("m"), pages=(0, 3))
+
+    def test_pages_run_from_low_to_high(self):
+        from onecrawler.settings import Navigator
+
+        with pytest.raises(ValueError, match="low to high"):
+            Navigator(llm=LLM("m"), pages=(5, 2))
+
+    def test_needs_an_llm(self):
+        from onecrawler.settings import Navigator
+
+        with pytest.raises(TypeError, match="llm"):
+            Navigator()
+        with pytest.raises(TypeError, match="must be an LLM"):
+            Navigator(llm="gpt-4o-mini")

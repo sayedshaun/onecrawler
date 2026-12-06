@@ -32,10 +32,6 @@ class TestSitemapParser:
     @classmethod
     def setup_class(cls):
         cls.sitemap_module = load_sitemap_module()
-        # Import ProxySettings from settings module for tests
-        cls.proxy_settings = load_module(
-            "onecrawler.settings.proxy", "onecrawler/settings/proxy.py"
-        ).ProxySettings
 
     def test_parse_urlset_records_metadata(self):
         parser = self.sitemap_module.SitemapParser(client=None, concurrency=1)
@@ -163,13 +159,6 @@ class TestSitemapParser:
 
     @pytest.mark.asyncio
     async def test_http_client_applies_rotating_proxy_to_requests(self):
-        first = self.proxy_settings(server="http://proxy-1.example:8080")
-        second = self.proxy_settings(
-            server="http://proxy-2.example:8080",
-            username="user",
-            password="pass",
-        )
-
         class Response:
             status_code = 200
             content = b"ok"
@@ -189,7 +178,12 @@ class TestSitemapParser:
             user_agent="test",
             retries=1,
             retry_delay=0,
-            proxy_pool=self.sitemap_module.ProxyPool([first, second]),
+            proxy_pool=self.sitemap_module.ProxyPool.from_urls(
+                [
+                    "http://proxy-1.example:8080",
+                    "http://user:pass@proxy-2.example:8080",
+                ]
+            ),
         )
         client._session = Session()
 
@@ -206,9 +200,6 @@ class TestSitemapParser:
         }
 
     async def test_a_proxy_refused_three_times_is_left_out(self):
-        good = self.proxy_settings(server="http://good.example:8080")
-        blocked = self.proxy_settings(server="http://blocked.example:8080")
-
         class Response:
             def __init__(self, status):
                 self.status_code, self.content, self.headers = status, b"ok", {}
@@ -222,7 +213,9 @@ class TestSitemapParser:
                 self.used.append(server)
                 return Response(403 if "blocked" in server else 200)
 
-        pool = self.sitemap_module.ProxyPool([good, blocked])
+        pool = self.sitemap_module.ProxyPool.from_urls(
+            ["http://good.example:8080", "http://blocked.example:8080"]
+        )
         client = self.sitemap_module.HTTPClient(
             concurrency=1,
             timeout=10,
@@ -416,106 +409,102 @@ class TestLastmodParsing:
         assert self._parse("not-a-date") is None
 
 
-class TestDateRangeFilter:
+SITEMAP_XML = b"""
+<urlset>
+  <url><loc>https://example.com/news/old</loc><lastmod>2022-06-01</lastmod></url>
+  <url><loc>https://example.com/news/mid</loc><lastmod>2023-06-01</lastmod></url>
+  <url><loc>https://example.com/news/new</loc><lastmod>2024-06-01</lastmod></url>
+  <url><loc>https://example.com/about</loc></url>
+</urlset>
+"""
+
+
+class FakeHTTPClient:
+    """Serves a made-up site: robots.txt naming one sitemap, and that sitemap."""
+
+    pages = {
+        "https://example.com/robots.txt": b"Sitemap: https://example.com/sitemap.xml",
+        "https://example.com/sitemap.xml": SITEMAP_XML,
+    }
+
+    def __init__(self, *args):
+        self.args = args
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return None
+
+    async def get(self, url):
+        return self.pages.get(url)
+
+    async def get_text(self, url):
+        data = self.pages.get(url)
+        return data.decode() if data else None
+
+
+class TestSiteMapRun:
     @classmethod
     def setup_class(cls):
         cls.sitemap_module = load_sitemap_module()
 
-    def _make_records(self):
-        URLRecord = self.sitemap_module.URLRecord
-        return [
-            URLRecord(
-                url="https://example.com/old", source="test", lastmod="2022-06-01"
-            ),
-            URLRecord(
-                url="https://example.com/mid", source="test", lastmod="2023-06-01"
-            ),
-            URLRecord(
-                url="https://example.com/new", source="test", lastmod="2024-06-01"
-            ),
-            URLRecord(url="https://example.com/no-date", source="test", lastmod=None),
+    async def _run(self, monkeypatch, **kwargs):
+        from onecrawler.settings import Settings
+
+        monkeypatch.setattr(self.sitemap_module, "HTTPClient", FakeHTTPClient)
+        sitemap = self.sitemap_module.SiteMap(Settings(), html_fallback=False)
+        return await sitemap.run("https://example.com", **kwargs)
+
+    @pytest.mark.asyncio
+    async def test_finds_every_url_of_the_sitemap(self, monkeypatch):
+        urls = await self._run(monkeypatch)
+
+        assert urls == [
+            "https://example.com/news/old",
+            "https://example.com/news/mid",
+            "https://example.com/news/new",
+            "https://example.com/about",
         ]
 
-    def _filter(
-        self, records, start_date=None, end_date=None, strict_date_filter=False
-    ):
-        parse = self.sitemap_module.SiteMap._parse_lastmod
-        filtered = []
-        for rec in records:
-            lm = parse(rec.lastmod)
-            if lm is None:
-                if not strict_date_filter:
-                    filtered.append(rec)
-                continue
-            if start_date is not None and lm < start_date:
-                continue
-            if end_date is not None and lm > end_date:
-                continue
-            filtered.append(rec)
-        return filtered
+    @pytest.mark.asyncio
+    async def test_max_urls_caps_the_result(self, monkeypatch):
+        assert len(await self._run(monkeypatch, max_urls=2)) == 2
 
-    def test_no_filter_returns_all(self):
-        records = self._make_records()
-        result = self._filter(records)
-        assert len(result) == 4
+    @pytest.mark.asyncio
+    async def test_include_urls_keeps_matching_paths(self, monkeypatch):
+        urls = await self._run(monkeypatch, include_urls=["/about"])
 
-    def test_start_date_excludes_older_urls(self):
+        assert urls == ["https://example.com/about"]
+
+    @pytest.mark.asyncio
+    async def test_a_date_range_keeps_undated_urls(self, monkeypatch):
         from datetime import date
 
-        records = self._make_records()
-        result = self._filter(records, start_date=date(2023, 1, 1))
-        urls = [r.url for r in result]
-        assert "https://example.com/old" not in urls
-        assert "https://example.com/mid" in urls
-        assert "https://example.com/new" in urls
-        assert "https://example.com/no-date" in urls  # permissive: no lastmod kept
-
-    def test_end_date_excludes_newer_urls(self):
-        from datetime import date
-
-        records = self._make_records()
-        result = self._filter(records, end_date=date(2023, 12, 31))
-        urls = [r.url for r in result]
-        assert "https://example.com/new" not in urls
-        assert "https://example.com/mid" in urls
-        assert "https://example.com/old" in urls
-
-    def test_both_dates_narrow_range(self):
-        from datetime import date
-
-        records = self._make_records()
-        result = self._filter(
-            records,
-            start_date=date(2023, 1, 1),
-            end_date=date(2023, 12, 31),
+        urls = await self._run(
+            monkeypatch, start_date=date(2023, 1, 1), end_date=date(2023, 12, 31)
         )
-        urls = [r.url for r in result]
-        assert urls == ["https://example.com/mid", "https://example.com/no-date"]
 
-    def test_strict_filter_excludes_no_date_urls(self):
-        """When strict_date_filter=True, URLs with no lastmod must be dropped."""
+        assert urls == ["https://example.com/news/mid", "https://example.com/about"]
+
+    @pytest.mark.asyncio
+    async def test_strict_dates_leave_out_undated_urls(self, monkeypatch):
         from datetime import date
 
-        records = self._make_records()
-        result = self._filter(
-            records,
-            start_date=date(2023, 1, 1),
-            end_date=date(2023, 12, 31),
-            strict_date_filter=True,
+        urls = await self._run(
+            monkeypatch, start_date=date(2023, 1, 1), strict_dates=True
         )
-        urls = [r.url for r in result]
-        assert "https://example.com/no-date" not in urls
-        assert urls == ["https://example.com/mid"]
 
-    def test_strict_filter_no_dates_still_returns_all(self):
-        """strict_date_filter=True always drops no-lastmod URLs when active, even
-        without a date range.
+        assert urls == ["https://example.com/news/mid", "https://example.com/news/new"]
 
-        The run() guard (start_date/end_date) is what prevents the filter block from
-        running when no dates are given.
-        """
-        records = self._make_records()
-        result = self._filter(records, strict_date_filter=True)
-        # Helper always runs the block; strict=True drops the no-date record
-        assert len(result) == 3
-        assert "https://example.com/no-date" not in [r.url for r in result]
+    @pytest.mark.parametrize("kwargs", [{"max_urls": -1}, {"include_urls": "/news/*"}])
+    @pytest.mark.asyncio
+    async def test_bad_arguments_raise(self, monkeypatch, kwargs):
+        with pytest.raises(ValueError):
+            await self._run(monkeypatch, **kwargs)
+
+    def test_a_negative_max_depth_raises(self):
+        from onecrawler.settings import Settings
+
+        with pytest.raises(ValueError):
+            self.sitemap_module.SiteMap(Settings(), max_depth=-1)

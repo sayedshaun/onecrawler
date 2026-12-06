@@ -30,3 +30,22 @@ class TestWildcardLinkMatch:
             [],
         )
         assert not helper_module.wildcard_link_match(None, "https://example.com", [])
+
+
+class TestHumanMouseMove:
+    async def test_a_page_with_no_viewport_moves_within_the_fallback(self, monkeypatch):
+        from unittest.mock import AsyncMock, MagicMock
+
+        monkeypatch.setattr(helper_module.asyncio, "sleep", AsyncMock())
+        page = MagicMock()
+        page.viewport_size = None
+        page.mouse.move = AsyncMock()
+
+        await helper_module.human_mouse_move(page)
+
+        width = helper_module.FALLBACK_VIEWPORT["width"]
+        height = helper_module.FALLBACK_VIEWPORT["height"]
+        assert page.mouse.move.await_count >= helper_module.MIN_MOUSE_MOVES
+        for call in page.mouse.move.await_args_list:
+            x, y = call.args
+            assert 0 <= x <= width and 0 <= y <= height

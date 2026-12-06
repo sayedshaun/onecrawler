@@ -4,19 +4,21 @@ import importlib
 import importlib.util
 import json
 from contextlib import aclosing
+from enum import Enum
 from pathlib import Path
 from typing import Annotated, Optional, Type
 
 import typer
 from pydantic import BaseModel
 
-from ..crawler.scraper.genai.executor import LLMConfigurationError
+from ..crawler.scraper.genai.calls import LLMConfigurationError
 from ..extractor import Extractor, to_json
-from ..settings.genai import LLMSettings
+from ..settings import LLM, Settings
 from .commands import (
+    Content,
     JsonOutput,
     Output,
-    Provider,
+    PageContent,
     Quiet,
     Verbose,
     _destination,
@@ -27,6 +29,12 @@ from .display import error, log_level, setup_logging, short_url
 from .errors import CommandFailed, run
 
 _MODEL = "Model"
+
+
+class Provider(str, Enum):
+    openai = "openai"
+    google = "google"
+    ollama = "ollama"
 
 
 @app.command()
@@ -85,7 +93,7 @@ def extract(
         ),
     ] = None,
     model_timeout: Annotated[
-        Optional[float],
+        float,
         typer.Option(
             "--timeout",
             "-t",
@@ -94,7 +102,7 @@ def extract(
             help="Give up on a model reply that takes longer than this.",
             rich_help_panel=_MODEL,
         ),
-    ] = None,
+    ] = 120,
     concurrency: Annotated[
         int,
         typer.Option(
@@ -110,11 +118,12 @@ def extract(
         int,
         typer.Option(
             "--retries",
-            min=1,
-            help="Model calls per page before it is reported as failed.",
+            min=0,
+            help="Times to ask the model again after a reply that does not fit.",
             rich_help_panel=_MODEL,
         ),
-    ] = 2,
+    ] = 1,
+    content: PageContent = Content.article,
     output: Output = None,
     json_output: JsonOutput = False,
     verbose: Verbose = 0,
@@ -127,16 +136,20 @@ def extract(
     -o articles.jsonl[/dim]
     """
     setup_logging(log_level(verbose, quiet))
-    settings = LLMSettings(
+    llm = LLM(
+        model,
         provider=provider.value,
-        model_name=model,
         api_key=api_key,
         base_url=base_url,
-        output_schema=load_schema(schema),
-        provider_kwargs=(
-            {"temperature": temperature} if temperature is not None else None
-        ),
+        options={"temperature": temperature} if temperature is not None else None,
         timeout=model_timeout,
+    )
+    settings = Settings(
+        llm=llm,
+        schema=load_schema(schema),
+        content=content.value,
+        concurrency=concurrency,
+        retries=retries,
     )
     try:
         total = count_pages(pages)
@@ -152,13 +165,11 @@ def extract(
         nonlocal failed
         try:
             with display.track("Extracting", total=total, exact_total=True):
-                async with Extractor(
-                    settings, concurrency=concurrency, max_retries=retries
-                ) as extractor:
+                async with Extractor(settings) as extractor:
                     async with aclosing(extractor.stream(pages)) as records:
                         async for record in records:
                             sink.write(to_json(record))
-                            failed += "error" in record
+                            failed += record.get("error") is not None
                             display.advance(_line(record))
         except LLMConfigurationError as exc:
             # The provider refusing the key, model or URL fails every page alike.
@@ -227,7 +238,7 @@ def count_pages(path: Path) -> int:
 def _line(record: dict) -> str:
     url = str(record.get("url") or "(no url)")
     where = short_url(url, url)
-    if "error" in record:
+    if record.get("error") is not None:
         return f"[red]✗[/] [cyan]{where}[/]  [dim]{record['error']}[/]"
     return f"[green]✓[/] [cyan]{where}[/]"
 
