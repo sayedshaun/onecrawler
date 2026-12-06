@@ -9,7 +9,6 @@ dates by the same check as ``filters.by_date``.
 import logging
 from dataclasses import dataclass
 from datetime import date
-from typing import Optional
 
 from pydantic import BaseModel
 
@@ -55,9 +54,9 @@ class GoalReply(BaseModel):
 class Goal:
     """What a crawl keeps, as read from its goal; None where the goal says nothing."""
 
-    topic: Optional[str] = None
-    dates: Optional[tuple[Optional[date], Optional[date]]] = None
-    pages: Optional[tuple[int, int]] = None
+    topic: str | None = None
+    dates: tuple[date | None, date | None] | None = None
+    pages: tuple[int, int] | None = None
 
 
 class GoalError(ValueError):
@@ -65,7 +64,7 @@ class GoalError(ValueError):
 
 
 async def read_goal(
-    model: ModelManager, navigator: NavigatorSettings, today: Optional[date] = None
+    model: ModelManager, navigator: NavigatorSettings, today: date | None = None
 ) -> Goal:
     """What ``navigator``'s goal asks to keep; an empty ``Goal`` when it has none.
 
@@ -119,7 +118,7 @@ def describe(goal: Goal) -> str:
     return ", ".join(parts) or "every item"
 
 
-def _topic(reply: GoalReply) -> Optional[str]:
+def _topic(reply: GoalReply) -> str | None:
     return reply.topic.strip() or None
 
 
@@ -143,7 +142,7 @@ def _dates(reply: GoalReply):
     return start, end
 
 
-def _day(text: str) -> Optional[date]:
+def _day(text: str) -> date | None:
     return date.fromisoformat(text.strip()) if text.strip() else None
 
 

@@ -1,6 +1,5 @@
 import asyncio
 from collections import deque
-from typing import Optional
 
 
 class BFScheduler:
@@ -31,7 +30,7 @@ class BFScheduler:
         async with self.lock:
             return bool(self.queue or self.priority)
 
-    async def next(self) -> Optional[str]:
+    async def next(self) -> str | None:
         """Retrieves the next URL to visit and atomically marks it as visited.
 
         Marking visited here — inside the scheduler lock — eliminates the
@@ -40,7 +39,7 @@ class BFScheduler:
         already visited by a redirect landing on it after it was queued is skipped.
 
         Returns:
-            Optional[str]: The next URL, or None if queues are empty.
+            str | None: The next URL, or None if queues are empty.
         """
 
         async with self.lock:

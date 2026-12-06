@@ -1,6 +1,6 @@
 import os
 from dataclasses import KW_ONLY, dataclass
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 PROVIDERS = ("openai", "google", "ollama", "anthropic")
 
@@ -13,27 +13,27 @@ class LLM:
 
     Attributes:
         name (str): The model name the server knows, such as ``"gpt-4o-mini"``.
-        base_url (Optional[str]): The server. Any OpenAI-compatible URL works with
+        base_url (str | None): The server. Any OpenAI-compatible URL works with
             the ``"openai"`` provider: llama.cpp, vLLM, LM Studio, z.ai and others.
-        api_key (Optional[str]): The key; falls back to the ``ONECRAWLER_API_KEY``
+        api_key (str | None): The key; falls back to the ``ONECRAWLER_API_KEY``
             environment variable. A keyless server needs none.
         provider (Literal["openai", "google", "ollama", "anthropic"]): How to talk to
             the server.
-        timeout (Optional[float]): Seconds for one call, retries on 429 and 5xx
+        timeout (float | None): Seconds for one call, retries on 429 and 5xx
             errors included. ``None`` sets no limit.
         think (bool): Whether to ask a reasoning model to think first.
-        options (Optional[dict[str, Any]]): Sent with every call:
+        options (dict[str, Any] | None): Sent with every call:
             ``temperature`` and ``reasoning_effort``.
     """
 
     name: str
     _: KW_ONLY
-    base_url: Optional[str] = None
-    api_key: Optional[str] = None
+    base_url: str | None = None
+    api_key: str | None = None
     provider: Literal["openai", "google", "ollama", "anthropic"] = "openai"
-    timeout: Optional[float] = 120
+    timeout: float | None = 120
     think: bool = False
-    options: Optional[dict[str, Any]] = None
+    options: dict[str, Any] | None = None
 
     def __post_init__(self):
         if not self.name:

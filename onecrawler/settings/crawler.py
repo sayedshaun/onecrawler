@@ -5,7 +5,7 @@ milliseconds.
 """
 
 from dataclasses import dataclass, field
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -35,19 +35,19 @@ class Settings:
             images and page chrome (menus, share buttons, boxes of more stories).
             That also cuts what an LLM reads, and the time it takes, several-fold on
             a news page.
-        exclude_selectors (Optional[list[str]]): CSS selectors removed before the
+        exclude_selectors (list[str] | None): CSS selectors removed before the
             page is converted, such as ``["nav", ".cookie-banner"]``.
-        schema (Optional[type[BaseModel]]): A Pydantic model the LLM fills in from
+        schema (type[BaseModel] | None): A Pydantic model the LLM fills in from
             each page's text; the instance comes back under ``"data"``. Needs ``llm``.
         keep_html (bool): Whether each result also carries the rendered HTML, under
             ``"html"``, for ``Extractor`` to read later.
-        llm (Optional[LLM]): The model, used by ``schema`` and by a crawl's
+        llm (LLM | None): The model, used by ``schema`` and by a crawl's
             ``Navigator``.
         concurrency (int): Pages loaded at once.
         timeout (float): Seconds a page may take to load. Each retry doubles it.
         retries (int): Attempts after the first, at loading a page and at getting a
             usable answer from the LLM.
-        proxies (Optional[list[str]]): Proxy URLs, such as
+        proxies (list[str] | None): Proxy URLs, such as
             ``"http://user:pass@host:8080"``, used in turn. A proxy that keeps failing
             is left out for a while.
         browser (Browser): How the browser loads a page.
@@ -56,16 +56,16 @@ class Settings:
 
     content: Literal["article", "page"] = "article"
     strip_links: bool = False
-    exclude_selectors: Optional[list[str]] = None
-    schema: Optional[type[BaseModel]] = None
+    exclude_selectors: list[str] | None = None
+    schema: type[BaseModel] | None = None
     keep_html: bool = False
 
-    llm: Optional[LLM] = None
+    llm: LLM | None = None
 
     concurrency: int = 10
     timeout: float = 30
     retries: int = 1
-    proxies: Optional[list[str]] = None
+    proxies: list[str] | None = None
     browser: Browser = field(default_factory=Browser)
 
     progress: bool = False

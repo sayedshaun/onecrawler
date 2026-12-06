@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import re
-from typing import Any, Optional
+from typing import Any
 
 from deepharness import Anthropic, Gemini, Ollama, OpenAI
 from deepharness.providers import LLM
@@ -74,13 +74,13 @@ class ModelManager:
 
     def __init__(
         self,
-        schema: Optional[type[BaseModel]],
+        schema: type[BaseModel] | None,
         model_provider: str,
         model_name: str,
-        api_key: Optional[str] = None,
-        base_url: Optional[str] = None,
-        provider_kwargs: Optional[dict[str, Any]] = None,
-        timeout: Optional[float] = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        provider_kwargs: dict[str, Any] | None = None,
+        timeout: float | None = None,
         think: bool = False,
     ) -> None:
         self.schema = schema
@@ -95,7 +95,7 @@ class ModelManager:
 
     @classmethod
     def from_llm(
-        cls, llm: LLMSettings, schema: Optional[type[BaseModel]] = None
+        cls, llm: LLMSettings, schema: type[BaseModel] | None = None
     ) -> "ModelManager":
         """The model ``llm`` names, asked for replies that fit ``schema``."""
         return cls(
@@ -168,8 +168,8 @@ class ModelManager:
     async def generate(
         self,
         prompt: str,
-        schema: Optional[type[BaseModel]] = None,
-        system: Optional[str] = None,
+        schema: type[BaseModel] | None = None,
+        system: str | None = None,
     ) -> Any:
         """The model's reply to ``prompt``: an instance of ``schema``, or its text when
         there is no schema.

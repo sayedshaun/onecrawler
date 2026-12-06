@@ -1,6 +1,5 @@
 import logging
 import time
-from typing import Optional
 from collections.abc import Callable
 
 from .proxy import Proxy
@@ -24,7 +23,7 @@ class ProxyPool:
 
     def __init__(
         self,
-        proxies: Optional[list[Proxy]] = None,
+        proxies: list[Proxy] | None = None,
         max_failures: int = MAX_FAILURES,
         bench_seconds: float = BENCH_SECONDS,
         clock: Callable[[], float] = time.monotonic,
@@ -32,7 +31,7 @@ class ProxyPool:
         """Initializes the ProxyPool.
 
         Args:
-            proxies (Optional[list[Proxy]]): The proxies, used in turn.
+            proxies (list[Proxy] | None): The proxies, used in turn.
             max_failures (int): Failures in a row that bench a proxy.
             bench_seconds (float): How long a benched proxy is left out.
             clock (Callable[[], float]): Monotonic seconds; replaced in tests.
@@ -47,18 +46,18 @@ class ProxyPool:
         self._warned_all_benched = False
 
     @classmethod
-    def from_urls(cls, urls: Optional[list[str]]) -> "ProxyPool":
+    def from_urls(cls, urls: list[str] | None) -> "ProxyPool":
         """A pool of the proxies at ``urls``, such as ``Settings.proxies``."""
         return cls([Proxy.from_url(url) for url in urls or []])
 
-    def next(self) -> Optional[Proxy]:
+    def next(self) -> Proxy | None:
         """Returns the next proxy in turn, skipping benched ones.
 
         When every proxy is benched, the one due back soonest is returned rather than
         none, so the crawl goes on and finds out whether it works again.
 
         Returns:
-            Optional[Proxy]: The next proxy, or None if the pool is empty.
+            Proxy | None: The next proxy, or None if the pool is empty.
         """
         if not self.proxies:
             return None
@@ -79,14 +78,14 @@ class ProxyPool:
                 return self.proxies[index]
         return self.proxies[usable[0]]
 
-    def succeeded(self, proxy: Optional[Proxy]) -> None:
+    def succeeded(self, proxy: Proxy | None) -> None:
         """Records a request through ``proxy`` that worked."""
         index = self._index(proxy)
         if index is not None:
             self._failures.pop(index, None)
             self._benched_until.pop(index, None)
 
-    def failed(self, proxy: Optional[Proxy]) -> None:
+    def failed(self, proxy: Proxy | None) -> None:
         """Records a request through ``proxy`` that failed; benches it after
         ``max_failures`` failures in a row.
 
@@ -115,6 +114,6 @@ class ProxyPool:
             return False
         return True
 
-    def _index(self, proxy: Optional[Proxy]) -> Optional[int]:
+    def _index(self, proxy: Proxy | None) -> int | None:
         """By identity, since two entries with the same server are still two slots."""
         return next((i for i, p in enumerate(self.proxies) if p is proxy), None)

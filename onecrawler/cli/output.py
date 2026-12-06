@@ -3,7 +3,7 @@
 import json
 import sys
 from pathlib import Path
-from typing import Any, Optional, TextIO
+from typing import Any, TextIO
 
 
 class Sink:
@@ -16,7 +16,7 @@ class Sink:
 
     def __init__(
         self,
-        stream: Optional[TextIO],
+        stream: TextIO | None,
         as_array: bool = False,
         owns_stream: bool = False,
     ):
@@ -62,7 +62,7 @@ class Sink:
             self._stream.close()
 
 
-def open_sink(path: Optional[Path]) -> Sink:
+def open_sink(path: Path | None) -> Sink:
     """Returns a sink writing to ``path``, or to stdout when no path is given."""
     if path is None:
         return Sink(sys.stdout)

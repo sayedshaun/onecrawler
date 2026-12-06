@@ -11,7 +11,6 @@ import asyncio
 import json
 import logging
 from pathlib import Path
-from typing import Union
 from collections.abc import AsyncIterator, Iterable, Iterator
 
 from .crawler.scraper.genai.calls import LLMConfigurationError
@@ -20,7 +19,7 @@ from .settings.crawler import Settings
 
 logger = logging.getLogger(__name__)
 
-Pages = Union[str, Path, Iterable[dict]]
+Pages = str | Path | Iterable[dict]
 
 _KEPT_KEYS = ("title", "author", "date", "content")
 

@@ -6,7 +6,7 @@ import json
 from contextlib import aclosing
 from enum import Enum
 from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated
 
 import typer
 from pydantic import BaseModel
@@ -65,7 +65,7 @@ def extract(
         typer.Option("--provider", "-p", rich_help_panel=_MODEL),
     ] = Provider.openai,
     base_url: Annotated[
-        Optional[str],
+        str | None,
         typer.Option(
             "--base-url",
             help="Your own server: llama.cpp, vLLM or another OpenAI-compatible "
@@ -74,7 +74,7 @@ def extract(
         ),
     ] = None,
     api_key: Annotated[
-        Optional[str],
+        str | None,
         typer.Option(
             "--api-key",
             envvar="ONECRAWLER_API_KEY",
@@ -83,7 +83,7 @@ def extract(
         ),
     ] = None,
     temperature: Annotated[
-        Optional[float],
+        float | None,
         typer.Option(
             "--temperature",
             help="0 for the same answer every run.",
@@ -239,7 +239,7 @@ def _line(record: dict) -> str:
     return f"[green]✓[/] [cyan]{where}[/]"
 
 
-def _finish(count: int, failed: int, display, output: Optional[Path]) -> None:
+def _finish(count: int, failed: int, display, output: Path | None) -> None:
     if count == 0:
         error("No pages to extract.")
         raise CommandFailed()

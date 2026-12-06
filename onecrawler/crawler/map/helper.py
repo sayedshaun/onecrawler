@@ -1,6 +1,5 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Optional
 from urllib.parse import urlparse, urlunparse
 
 SITEMAP_NS = {
@@ -29,17 +28,17 @@ class URLRecord:
     Attributes:
         url (str): The absolute URL.
         source (str): The source where the URL was found (e.g., sitemap path).
-        lastmod (Optional[str]): The last modification date from the sitemap.
-        changefreq (Optional[str]): How frequently the page is likely to change.
-        priority (Optional[str]): The priority of this URL relative to others.
+        lastmod (str | None): The last modification date from the sitemap.
+        changefreq (str | None): How frequently the page is likely to change.
+        priority (str | None): The priority of this URL relative to others.
         discovered_at (str): ISO timestamp of when the URL was discovered.
     """
 
     url: str
     source: str
-    lastmod: Optional[str] = None
-    changefreq: Optional[str] = None
-    priority: Optional[str] = None
+    lastmod: str | None = None
+    changefreq: str | None = None
+    priority: str | None = None
     discovered_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )

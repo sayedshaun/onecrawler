@@ -1,7 +1,7 @@
 """One structured LLM call, with the failures every caller must treat alike."""
 
 import logging
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 from pydantic import BaseModel
@@ -23,7 +23,7 @@ class LLMConfigurationError(RuntimeError):
 
 async def ask(
     llm: ModelManager, prompt: str, schema: type[BaseModel], system: str
-) -> Optional[Any]:
+) -> Any | None:
     """Returns the model's structured reply, or None when this one call failed.
 
     Raises:
@@ -43,7 +43,7 @@ async def ask(
         return None
 
 
-def _status(exc: BaseException) -> Optional[int]:
+def _status(exc: BaseException) -> int | None:
     """The HTTP status behind a failed call; deepharness raises its own error, with
     httpx's as the cause."""
     seen = 0

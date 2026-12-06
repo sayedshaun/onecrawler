@@ -17,7 +17,6 @@ import logging
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from typing import Optional
 from collections.abc import Callable
 from urllib.parse import urlparse
 
@@ -78,14 +77,14 @@ class Navigator:
     """
 
     def __init__(
-        self, llm: ModelManager, max_load_more: int = 20, topic: Optional[str] = None
+        self, llm: ModelManager, max_load_more: int = 20, topic: str | None = None
     ):
         self.llm = llm
         self.max_load_more = max_load_more
         self.topic = topic
         self.calls = 0
         self._chooser = TopicChooser(topic, self._ask) if topic else None
-        self._plans: dict[tuple, Optional[NavigationPlan]] = {}
+        self._plans: dict[tuple, NavigationPlan | None] = {}
         self._failed: Counter = Counter()
         self._not_items: dict[tuple, set] = {}
         self._locks: dict[tuple, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -97,9 +96,9 @@ class Navigator:
         url: str,
         same_site: SameSite,
         wanted: int,
-        max_clicks: Optional[int] = None,
-        stop: Optional[asyncio.Event] = None,
-    ) -> Optional[Visit]:
+        max_clicks: int | None = None,
+        stop: asyncio.Event | None = None,
+    ) -> Visit | None:
         """Plans the loaded ``page`` and returns what to keep and follow.
 
         "Load more" is clicked until ``wanted`` items are on the page, at most
@@ -158,7 +157,7 @@ class Navigator:
 
     async def _plan(
         self, page, url: str, same_site: SameSite, key: tuple
-    ) -> Optional[NavigationPlan]:
+    ) -> NavigationPlan | None:
         """The plan for ``key``, not stored when the model gave no answer, so the next
         page of this kind asks again."""
         if key not in self._plans:
@@ -172,7 +171,7 @@ class Navigator:
 
     async def _learn(
         self, page, url: str, same_site: SameSite
-    ) -> Optional[NavigationPlan]:
+    ) -> NavigationPlan | None:
         """Returns ``_NO_ANSWER`` when the model gave no answer, and None when its plan
         did not check out."""
         site = urlparse(url).netloc
@@ -229,7 +228,7 @@ class Navigator:
 
     async def _keep_what_works(
         self, page, url: str, plan: NavigationPlan, same_site: SameSite
-    ) -> Optional[NavigationPlan]:
+    ) -> NavigationPlan | None:
         """Drops the parts still failing; a listing whose items fail has nothing left.
 
         A "load more" that opens another page of the list becomes its next-page link.
@@ -318,7 +317,7 @@ class Navigator:
         prompt: str,
         schema: type[BaseModel] = NavigationPlan,
         system: str = SYSTEM_PROMPT,
-    ) -> Optional[BaseModel]:
+    ) -> BaseModel | None:
         """Asks the model, once more when a busy or unreachable server gave no
         answer."""
         for _ in range(ASK_ATTEMPTS):
@@ -380,7 +379,7 @@ _NUMBER = re.compile(r"^\d+$")
 _DIGITS = re.compile(r"\d+")
 
 
-def page_url(current: str, following: str, number: int, target: int) -> Optional[str]:
+def page_url(current: str, following: str, number: int, target: int) -> str | None:
     """The URL of page ``target`` of a list, from page ``number``'s URL and the next
     page's, or None when they show no page number to change.
 

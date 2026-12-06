@@ -128,7 +128,6 @@ instance of your model.
 
 ```python
 import asyncio
-from typing import Optional
 
 from pydantic import BaseModel
 
@@ -137,8 +136,8 @@ from onecrawler import LLM, Scraper, Settings
 
 class ArticleSummary(BaseModel):
     title: str
-    author: Optional[str] = None
-    published_at: Optional[str] = None
+    author: str | None = None
+    published_at: str | None = None
     summary: str
     topics: list[str]
 

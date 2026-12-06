@@ -3,7 +3,6 @@
 import asyncio
 import contextlib
 import logging
-from typing import Optional
 from collections.abc import AsyncGenerator
 
 from ..browser import DEFAULT_TIMEOUT_MS
@@ -35,13 +34,13 @@ class CrawlRuntime:
         spider: LinkSpider,
         base_prefix: str,
         max_links: int,
-        include_pattern: Optional[list[str]] = None,
-        exclude_pattern: Optional[list[str]] = None,
+        include_pattern: list[str] | None = None,
+        exclude_pattern: list[str] | None = None,
         human: bool = False,
         concurrency: int = 5,
         streaming: bool = False,
-        wait_until: Optional[str] = None,
-        timeout: Optional[int] = None,
+        wait_until: str | None = None,
+        timeout: int | None = None,
         show_progress: bool = True,
     ):
         self.scheduler = scheduler
@@ -66,7 +65,7 @@ class CrawlRuntime:
 
         self._active_workers = 0
         self._active_lock = asyncio.Lock()
-        self._fatal_error: Optional[BaseException] = None
+        self._fatal_error: BaseException | None = None
         self._link_allowed_cache: dict = {}
         self._origin_settled = False
 
@@ -115,7 +114,7 @@ class CrawlRuntime:
                 await self.pool.release(page)
                 await self._release_worker_slot()
 
-    async def _next_url(self) -> Optional[str]:
+    async def _next_url(self) -> str | None:
         """The next URL, or None when there is none yet; the crawl stops once no URL is
         left and no worker is busy."""
         url = await self.scheduler.next()

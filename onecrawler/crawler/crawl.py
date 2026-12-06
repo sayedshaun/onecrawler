@@ -1,7 +1,7 @@
 import logging
 import sys
 from dataclasses import replace
-from typing import Literal, Optional
+from typing import Literal
 from collections.abc import AsyncGenerator, Callable
 from urllib.parse import urlparse
 
@@ -63,18 +63,18 @@ class CrawlerRuntime(CrawlRuntime):
         spider: LinkSpider,
         base_prefix: str,
         max_links: int,
-        reader: Optional[PageReader] = None,
-        include_pattern: Optional[list[str]] = None,
-        exclude_pattern: Optional[list[str]] = None,
+        reader: PageReader | None = None,
+        include_pattern: list[str] | None = None,
+        exclude_pattern: list[str] | None = None,
         human: bool = False,
         concurrency: int = 5,
         streaming: bool = False,
-        content_filter: Optional[Callable[[dict], bool]] = None,
+        content_filter: Callable[[dict], bool] | None = None,
         keep_html: bool = False,
-        navigator: Optional[Navigator] = None,
-        listing_pages: Optional[tuple[int, int]] = None,
-        wait_until: Optional[str] = None,
-        timeout: Optional[int] = None,
+        navigator: Navigator | None = None,
+        listing_pages: tuple[int, int] | None = None,
+        wait_until: str | None = None,
+        timeout: int | None = None,
         settle: float = 0,
         show_progress: bool = True,
         attempts: int = 1,
@@ -448,12 +448,12 @@ class Crawler(ReadingEngine):
         self,
         url: str,
         *,
-        max_pages: Optional[int] = DEFAULT_MAX_PAGES,
+        max_pages: int | None = DEFAULT_MAX_PAGES,
         follow: Literal["site", "page"] = "site",
-        include_urls: Optional[list[str]] = None,
-        exclude_urls: Optional[list[str]] = None,
-        navigator: Optional[NavigatorSettings] = None,
-        filters: Optional[Callable[[dict], bool]] = None,
+        include_urls: list[str] | None = None,
+        exclude_urls: list[str] | None = None,
+        navigator: NavigatorSettings | None = None,
+        filters: Callable[[dict], bool] | None = None,
     ) -> list[dict]:
         """Crawls from ``url`` and returns every result.
 
@@ -488,12 +488,12 @@ class Crawler(ReadingEngine):
         self,
         url: str,
         *,
-        max_pages: Optional[int] = DEFAULT_MAX_PAGES,
+        max_pages: int | None = DEFAULT_MAX_PAGES,
         follow: Literal["site", "page"] = "site",
-        include_urls: Optional[list[str]] = None,
-        exclude_urls: Optional[list[str]] = None,
-        navigator: Optional[NavigatorSettings] = None,
-        filters: Optional[Callable[[dict], bool]] = None,
+        include_urls: list[str] | None = None,
+        exclude_urls: list[str] | None = None,
+        navigator: NavigatorSettings | None = None,
+        filters: Callable[[dict], bool] | None = None,
     ) -> AsyncGenerator[dict, None]:
         """Crawls from ``url``, yielding each result as it is done; arguments as
         ``run``."""
@@ -518,12 +518,12 @@ class Crawler(ReadingEngine):
     async def _create_runtime(
         self,
         url: str,
-        max_pages: Optional[int],
+        max_pages: int | None,
         follow: str,
-        include_urls: Optional[list[str]],
-        exclude_urls: Optional[list[str]],
-        navigator: Optional[NavigatorSettings],
-        filters: Optional[Callable[[dict], bool]],
+        include_urls: list[str] | None,
+        exclude_urls: list[str] | None,
+        navigator: NavigatorSettings | None,
+        filters: Callable[[dict], bool] | None,
         streaming: bool = False,
     ) -> tuple[CrawlerRuntime, BrowserPool]:
         """Builds the runtime, checking the scope again after reading the goal, since
@@ -577,8 +577,8 @@ class Crawler(ReadingEngine):
         return runtime, pool
 
     def _navigator(
-        self, navigator: Optional[NavigatorSettings], topic: Optional[str] = None
-    ) -> Optional[Navigator]:
+        self, navigator: NavigatorSettings | None, topic: str | None = None
+    ) -> Navigator | None:
         if navigator is None:
             return None
         return Navigator(
@@ -595,8 +595,8 @@ class Crawler(ReadingEngine):
 
 
 def _keep_dates(
-    goal: Goal, filters: Optional[Callable[[dict], bool]]
-) -> Optional[Callable[[dict], bool]]:
+    goal: Goal, filters: Callable[[dict], bool] | None
+) -> Callable[[dict], bool] | None:
     """``filters``, and only pages published within ``goal``'s dates as well."""
     if not goal.dates:
         return filters

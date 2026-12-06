@@ -8,7 +8,7 @@ import logging
 import time
 from collections import deque
 from contextlib import contextmanager
-from typing import Any, Optional
+from typing import Any
 from collections.abc import Iterator
 from urllib.parse import urlparse
 
@@ -140,7 +140,7 @@ class Display:
         self.quiet = quiet
         self.show_items = every_result and self.live
         self.started = time.monotonic()
-        self._progress: Optional[Progress] = None
+        self._progress: Progress | None = None
         self._recent = _Recent()
         self._task = None
 
@@ -148,7 +148,7 @@ class Display:
     def track(
         self,
         description: str,
-        total: Optional[int],
+        total: int | None,
         unit: str = "pages",
         exact_total: bool = False,
     ) -> Iterator["Display"]:
@@ -178,7 +178,7 @@ class Display:
             finally:
                 self._progress = None
 
-    def advance(self, line: Optional[str] = None) -> None:
+    def advance(self, line: str | None = None) -> None:
         if self._progress is None:
             return
         self._progress.advance(self._task)
@@ -201,7 +201,7 @@ class Display:
         console.print(f"[yellow]![/] {message}")
 
 
-def error(message: str, hint: Optional[str] = None) -> None:
+def error(message: str, hint: str | None = None) -> None:
     console.print(f"[bold red]Error:[/] {message}")
     if hint:
         console.print(f"  [dim]{hint}[/]")
