@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "onecrawler"
 version = "0.1.11"
-description = "Say what you want from a site in plain words; Onecrawler finds the pages and returns clean text or your own typed data."
+description = "Find a site's pages, read them, and keep only what you need, in one async Python crawler."
 readme = "README.md"
 license = "MIT"
 authors = [
