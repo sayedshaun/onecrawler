@@ -1,5 +1,5 @@
 site_name: Onecrawler
-site_description: An async Python toolkit for sitemap discovery, browser crawling, and structured content extraction
+site_description: "Find a site's pages, read them, and keep only what you need, in one async Python crawler."
 site_author: sayedshaun
 site_url: https://sayedshaun.github.io/onecrawler/
 

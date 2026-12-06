@@ -453,9 +453,13 @@ wheels = [
 [[package]]
 name = "deepharness"
 version = "0.4.0"
-source = { git = "https://github.com/sayedshaun/deepharness?branch=main#865bcba6d3b7d62cd93a7e86c80b9bc9082fcf51" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/64/8e/fcffd15cf44ffb3d06e4d1d3799c4e04b685ee4abb60043f847b9e79bdc8/deepharness-0.4.0.tar.gz", hash = "sha256:3878320ca79c3d7d31a428b478d813680574f4b43e19aa60d4950c187d6df1f6", size = 126947, upload-time = "2026-12-05T12:35:36.643Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/68/ed/3fa21b08cf2d7807ce4ee3ad0b1925a713659ca05affa69e4c890113cd6c/deepharness-0.4.0-py3-none-any.whl", hash = "sha256:137e2fc6ef66ed5e08339b65ca4cb17ed3744097c20b4e1b730e6b8b24ec2134", size = 95496, upload-time = "2026-12-05T12:35:35.395Z" },
 ]
 
 [[package]]
@@ -1200,7 +1204,7 @@ requires-dist = [
     { name = "black", marker = "extra == 'dev'", specifier = ">=26.3.1" },
     { name = "cssselect", specifier = ">=1.2" },
     { name = "curl-cffi", specifier = ">=0.15.0" },
-    { name = "deepharness", git = "https://github.com/sayedshaun/deepharness?branch=main" },
+    { name = "deepharness", specifier = ">=0.4.0" },
     { name = "html-to-markdown", specifier = ">=3.8.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "isort", marker = "extra == 'dev'", specifier = ">=8.0.1" },

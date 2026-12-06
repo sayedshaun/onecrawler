@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "onecrawler"
 version = "0.1.11"
-description = "Say what you want from a site in plain words; Onecrawler finds the pages and returns clean text or your own typed data."
+description = "Find a site's pages, read them, and keep only what you need, in one async Python crawler."
 readme = "README.md"
 license = "MIT"
 authors = [
@@ -80,9 +80,6 @@ extend-select = ["UP"]
 # Barrel modules intentionally re-export names for the public API; the
 # imports are "unused" only from ruff's local-usage perspective.
 "__init__.py" = ["F401", "F403"]
-
-[tool.uv.sources]
-deepharness = { git = "https://github.com/sayedshaun/deepharness", branch = "main" }
 
 [project.urls]
 Homepage = "https://github.com/sayedshaun/onecrawler"

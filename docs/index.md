@@ -12,7 +12,7 @@ hide:
 
 ### Crawling hard? Not anymore.
 
-**Async Python crawling library with sitemap discovery, browser-based extraction, and LLM-powered structured output — one Settings object drives it all.**
+**Find a site's pages, read them, and keep only what you need, in one async Python crawler.**
 
 [![PyPI](https://img.shields.io/badge/pypi-onecrawler-6B45A7.svg)](https://pypi.org/project/onecrawler/)
 [![CI](https://img.shields.io/badge/CI-passing-brightgreen.svg)](https://github.com/sayedshaun/onecrawler/actions/workflows/ci.yml)
