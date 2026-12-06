@@ -194,11 +194,16 @@ async with Scraper(settings) as scraper:
 print(page["error"] or page["data"].model_dump())
 ```
 
-| Provider | Needs |
-| --- | --- |
-| OpenAI, or any OpenAI-compatible server (llama.cpp, vLLM, LM Studio) | An API key, set as `ONECRAWLER_API_KEY`; a custom `base_url` may need none |
-| Google Gemini | An API key |
-| Ollama | `LLM("llama3:8b", provider="ollama", base_url="http://localhost:11434/")` |
+| `provider` | Reaches | Example |
+| --- | --- | --- |
+| `"openai"` (default) | OpenAI | `LLM("gpt-4o-mini")` |
+| | Any OpenAI-compatible service: Groq, DeepSeek, Mistral, OpenRouter, Together, Fireworks, xAI | `LLM("deepseek-chat", base_url="https://api.deepseek.com/v1")` |
+| | Local servers: llama.cpp, vLLM, LM Studio | `LLM("my-model", base_url="http://localhost:8080/v1")` |
+| `"anthropic"` | Claude | `LLM("claude-haiku-5-5", provider="anthropic")` |
+| `"google"` | Gemini | `LLM("gemini-2.5-flash", provider="google")` |
+| `"ollama"` | Ollama | `LLM("llama3:8b", provider="ollama", base_url="http://localhost:11434/")` |
+
+The API key comes from `ONECRAWLER_API_KEY`; local servers need none.
 
 - Keep `concurrency` at 2–4: every page is a model call.
 - Never put an API key in code; use the environment variable.
