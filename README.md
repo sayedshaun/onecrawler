@@ -23,22 +23,28 @@
 
 ## Overview
 
-Onecrawler helps you build maintainable crawling and extraction workflows without turning every project into a custom scraping script. It provides a shared configuration model, async execution, sitemap discovery, browser-backed link extraction, heuristic content extraction, and optional GenAI extraction for typed outputs.
+Onecrawler helps you build maintainable crawling and extraction workflows without turning every project into a custom scraping script. One `Settings` object says how pages are read; each call says which pages to read.
 
 **Recommended workflow:**
 
 1. Use sitemaps first whenever possible.
 2. Fall back to browser link extraction when sitemap coverage is missing or dynamic.
-3. Scrape the final URL list with heuristic extraction by default.
-4. Use GenAI extraction when you need structured output in a Pydantic schema.
+3. Read the final URL list as Markdown text, which costs no model calls.
+4. Add an `LLM` and a Pydantic `schema` when you need typed fields.
 
 ```python
-async with LinkExtractor(settings) as link_engine:
-    links = await link_engine.run("https://example.com")
+from onecrawler import LinkExtractor, Scraper, Settings
 
-async with Scraper(settings) as scraper_engine:
-    records = await scraper_engine.run(links)  # [{"url": ..., "result": ...}, ...]
+settings = Settings()
+
+async with LinkExtractor(settings) as links:
+    urls = await links.run("https://example.com", max_pages=100)
+
+async with Scraper(settings) as scraper:
+    pages = await scraper.run(urls)  # [{"url": ..., "title": ..., "text": ..., ...}, ...]
 ```
+
+Every result has the same keys, whatever the settings: `url`, `title`, `author`, `date`, `content`, `text`, `data` and `error`. A key that does not apply is `None`, and a page that failed says why under `error`, so one bad page never stops a run.
 
 ---
 
@@ -47,16 +53,15 @@ async with Scraper(settings) as scraper_engine:
 | Capability | Details |
 | --- | --- |
 | **Sitemap discovery** | Resolves `robots.txt`, common sitemap paths, nested indexes, `.xml.gz`, feeds, and HTML fallback |
-| **Browser link extraction** | Shallow and deep Playwright-backed discovery for JavaScript-rendered or sitemap-poor sites |
-| **URL filtering** | Wildcard path filters with `include_link_patterns` |
+| **Browser link extraction** | Playwright-backed discovery for JavaScript-rendered or sitemap-poor sites |
+| **URL filtering** | Wildcard path filters with `include_urls` and `exclude_urls` |
 | **Content filtering** | Composable post-extraction filters by date, keywords, file type, and cosine similarity with `AND`/`OR`/`NOT` logic |
-| **Async performance** | Tunable concurrency, retries, timeouts, and crawl limits |
-| **Content extraction** | Heuristic extraction with `trafilatura` for fast article-like content |
-| **Markdown conversion** | Whole-page HTML-to-Markdown fallback for pages heuristic extraction can't handle (non-article, e-commerce, dashboards) |
-| **GenAI extraction** | Optional model-assisted extraction for strongly typed Pydantic outputs |
-| **Output formats** | `markdown`, `json` |
-| **Proxy support** | Single proxy or rotating proxy pools for browser and sitemap workflows |
-| **Browser controls** | Viewport, user agent, locale, timezone, storage state, and runtime settings |
+| **Async performance** | Tunable concurrency, retries and timeouts |
+| **Text extraction** | `content="article"` keeps the main text with `trafilatura` (the whole page when it finds none); `content="page"` converts the whole page to Markdown |
+| **Structured extraction** | An `LLM` fills a Pydantic `schema` for each page |
+| **AI navigation** | A `Navigator` lets its LLM plan a section's listing pages: items, next page, "load more" |
+| **Proxy support** | Proxy URLs, rotated in turn; a proxy that keeps failing is left out |
+| **Browser controls** | Headless or visible, human-like scrolling, viewport, user agent, locale, timezone, headers and storage state |
 
 ---
 
@@ -65,12 +70,12 @@ async with Scraper(settings) as scraper_engine:
 | Need | Use | Why |
 | --- | --- | --- |
 | Fast URL discovery from a public site | `SiteMap` | Simplest, fastest, and least expensive way to collect URLs |
-| Links from one listing page | Shallow `LinkExtractor` | Reads direct same-site links from the page |
-| Recursive discovery through navigation | Deep `LinkExtractor` | Follows internal links until your configured limit |
-| Bulk article or page text extraction | Heuristic `Scraper` | Deterministic and avoids model cost |
-| Non-article pages (product, docs, dashboards) | `markdownify` `Scraper` | Never returns empty; heuristic extraction is article-biased |
-| Every item of one section, through "next" and "load more" | `navigator` / `--ai-model` | A model plans each kind of listing page once; the rest of the crawl needs no model |
-| Typed fields or semantic normalization | GenAI extraction | Produces schema-shaped output for downstream systems |
+| Links from one listing page | `LinkExtractor.run(url, follow="page")` | Reads the start page's same-site links |
+| Discovery through the site's navigation | `LinkExtractor.run(url)` | Follows internal links until `max_pages` |
+| Text of article pages | `Settings(content="article")`, the default | Deterministic and costs no model calls |
+| Non-article pages (product, docs, dashboards) | `Settings(content="page")` | The whole page as Markdown, page chrome included |
+| Every item of one section, through "next" and "load more" | `navigator=Navigator(llm=...)` / `--llm` | A model plans each kind of listing page once; the rest of the crawl needs no model |
+| Typed fields or semantic normalization | `Settings(llm=LLM(...), schema=...)` | Produces schema-shaped output for downstream systems |
 
 ---
 
@@ -87,7 +92,7 @@ python -m playwright install chromium
 ```
 
 > [!NOTE]
-> GenAI extraction works out of the box — no extra install is needed. It only requires an API key from your chosen provider (OpenAI, Google) or a running Ollama instance. See [GenAI Extraction](#genai-extraction-with-a-schema) for details.
+> Structured extraction works out of the box — no extra install is needed. It only requires an API key from your chosen provider (OpenAI, Google) or a running Ollama instance. See [Structured Extraction](#structured-extraction-with-a-schema) for details.
 
 For local development (requires [uv](https://docs.astral.sh/uv/)):
 
@@ -140,69 +145,64 @@ onecrawler links https://example.com -i '/blog/*' > urls.txt  # list links only
 onecrawler sitemap https://example.com                        # URLs from sitemaps, no browser
 
 # Let a model plan the crawl of one section: items, next page, "load more"
-onecrawler crawl https://example.com/politics -n 200 --ai-model gpt-4o-mini
+onecrawler crawl https://example.com/news -n 200 --llm gpt-4o-mini
 
 # Structured data with a model, after the crawl
 onecrawler crawl https://example.com -n 20 --html -o pages.jsonl
 onecrawler extract pages.jsonl --schema schema.py:Article -m gpt-4o-mini -o articles.jsonl
 ```
 
-In a terminal you get live progress and a summary; piped or redirected, results stream as JSON lines. Run `onecrawler --help`, or see the [CLI guide](https://sayedshaun.github.io/onecrawler/cli/). Proxies and human-behavior simulation need the Python API below.
+In a terminal you get live progress and a summary; piped or redirected, results stream as JSON lines. Run `onecrawler --help`, or see the [CLI guide](https://sayedshaun.github.io/onecrawler/cli/). Proxies and human-like browsing need the Python API below.
 
 ---
 
 ## Quick Start
 ```python
-from onecrawler import Settings, Crawler
-from onecrawler.utils import writter
+import asyncio
+
+from onecrawler import Crawler, Settings
+from onecrawler.utils import writer
+
 
 async def main():
-    settings = Settings(link_extraction_limit=100, concurrency=5)
+    async with Crawler(Settings(concurrency=5)) as crawler:
+        pages = await crawler.run("https://example.com/", max_pages=100)
 
-    async with Crawler(settings) as engine:
-        results = await engine.run("https://www.prothomalo.com/")
-
-    writter.dump_json(results, "output.json")
+    writer.dump_json(pages, "output.json")
 
 
 if __name__ == "__main__":
-    import asyncio
     asyncio.run(main())
 ```
 
+`max_pages` is 50 when you leave it out, so a broad site never crawls forever by accident; pass a larger number for more, or `max_pages=None` for no cap.
 
 ## Separate Workflow
 
 ```python
-from onecrawler import HumanBehaviorSettings, LinkExtractor, Scraper, Settings
-from onecrawler.utils import writter
+import asyncio
+
+from onecrawler import Browser, LinkExtractor, Scraper, Settings
+from onecrawler.utils import writer
+
 
 async def main():
-    settings = Settings(
-        link_extraction_strategy="deep",
-        link_extraction_limit=10,
-        concurrency=7,
-        scraping_strategy="heuristic",
-        scraping_output_format="json",
-        human_behavior_settings=HumanBehaviorSettings(),
-    )
+    settings = Settings(concurrency=7, browser=Browser(human=True))
 
-    async with LinkExtractor(settings) as link_engine:
-        links = await link_engine.run("https://www.example.com/")
+    async with LinkExtractor(settings) as links:
+        urls = await links.run("https://www.example.com/", max_pages=10)
 
-    async with Scraper(settings) as scraper_engine:
-        results = await scraper_engine.run(links)  # [{"url": ..., "result": ...}, ...]
+    async with Scraper(settings) as scraper:
+        pages = await scraper.run(urls)
 
-    writter.dump_json(results, "output.json")
+    writer.dump_json(pages, "output.json")
 
 
 if __name__ == "__main__":
-    import asyncio
     asyncio.run(main())
 ```
 
-> [!TIP]
-> Always set `link_extraction_limit` when crawling broad sites. Without it, discovery can run indefinitely on large domains.
+`Browser(human=True)` pauses and scrolls each page to the bottom like a person would, which also loads lazy and infinite lists.
 
 ---
 
@@ -212,21 +212,19 @@ Use browser extraction when sitemaps are incomplete, unavailable, or unable to e
 
 ```python
 import asyncio
-from onecrawler import Settings, LinkExtractor
+
+from onecrawler import LinkExtractor, Settings
 
 
 async def main():
-    settings = Settings(
-        link_extraction_strategy="deep",
-        link_extraction_limit=250,
-        include_link_patterns=["/news/*"],
-        concurrency=5,
-    )
+    async with LinkExtractor(Settings(concurrency=5)) as links:
+        urls = await links.run(
+            "https://example.com/news",
+            max_pages=250,
+            include_urls=["/news/*"],
+        )
 
-    async with LinkExtractor(settings) as engine:
-        links = await engine.run("https://example.com/news")
-
-    print(f"Collected {len(links)} links")
+    print(f"Collected {len(urls)} links")
 
 
 if __name__ == "__main__":
@@ -234,10 +232,10 @@ if __name__ == "__main__":
 ```
 
 > [!TIP]
-> Use `include_link_patterns` to keep discovery focused on relevant paths. For example, `["/blog/*", "/docs/*"]` prevents the crawler from wandering into auth pages, admin routes, or unrelated sections.
+> Use `include_urls` to keep discovery focused on relevant paths. For example, `["/blog/*", "/docs/*"]` prevents the crawler from wandering into auth pages, admin routes, or unrelated sections. `exclude_urls` leaves paths out.
 
 > [!NOTE]
-> Deep extraction follows internal links recursively. Use `shallow` strategy when you only need links visible on a single listing page — it's significantly faster.
+> By default discovery follows internal links across the site. Pass `follow="page"` when you only need the links on the start page — it's significantly faster.
 
 ---
 
@@ -252,10 +250,7 @@ from onecrawler.filters import AND, by_date, by_keywords
 
 
 async def main():
-    settings = Settings(
-        link_extraction_limit=50,
-        concurrency=5,
-    )
+    settings = Settings(concurrency=5)
 
     # Keep only pages from 2025 that mention "python" or "async"
     content_filter = AND(
@@ -266,6 +261,7 @@ async def main():
     async with Crawler(settings) as engine:
         results = await engine.run(
             "https://example.com/blog",
+            max_pages=50,
             filters=content_filter,
         )
 
@@ -321,22 +317,24 @@ async with Crawler(settings) as engine:
 ```
 
 > [!TIP]
-> Filters run after content extraction, so they work with any scraping strategy. Use `by_cosine_similarity` for topic-focused crawls and `by_date` to keep results fresh.
+> Filters run after content extraction, so they work with any settings. A page that failed is never filtered out: it still arrives, with its `error`. Use `by_cosine_similarity` for topic-focused crawls and `by_date` to keep results fresh.
 
 > [!NOTE]
-> `by_date` reads the `date` or `filedate` field from extracted content. Pages without a parseable date are excluded when a date filter is active.
+> `by_date` reads each result's `date`, the publication date found on the page. Pages without a parseable date are excluded when a date filter is active.
 
 ---
 
-## GenAI Extraction With a Schema
+## Structured Extraction With a Schema
 
-Use GenAI extraction when you need a strongly typed response shape instead of plain content.
+Set an `llm` and a Pydantic `schema` when you need a strongly typed response shape instead of plain text. Each result then carries the schema instance under `data`.
 
 ```python
 import asyncio
 from typing import Optional
+
 from pydantic import BaseModel
-from onecrawler import Settings, LLMSettings, Scraper
+
+from onecrawler import LLM, Scraper, Settings
 
 
 class ArticleSummary(BaseModel):
@@ -349,23 +347,18 @@ class ArticleSummary(BaseModel):
 
 async def main():
     settings = Settings(
-        scraping_strategy="genai",
-        scraping_output_format="json",
-        genai=LLMSettings(
-            provider="openai",
-            model_name="gpt-4o-mini",
-            api_key="YOUR_API_KEY",
-            output_schema=ArticleSummary,
-        ),
+        llm=LLM("gpt-4o-mini"),  # the key comes from ONECRAWLER_API_KEY
+        schema=ArticleSummary,
         concurrency=2,
-        request_timeout=30,
     )
 
     async with Scraper(settings) as scraper:
-        item = await scraper.run("https://example.com/articles/story")
+        [page] = await scraper.run("https://example.com/articles/story")
 
-    result = item["result"]
-    print(result.model_dump() if hasattr(result, "model_dump") else result)
+    if page["error"]:
+        print("Failed:", page["error"])
+    else:
+        print(page["data"].model_dump())
 
 
 if __name__ == "__main__":
@@ -373,14 +366,12 @@ if __name__ == "__main__":
 ```
 
 > [!TIP]
-> Keep `concurrency` low (2–4) for GenAI extraction. Each page triggers a model call; high concurrency can exhaust rate limits quickly and inflate costs.
+> Keep `concurrency` low (2–4) for structured extraction. Each page triggers a model call; high concurrency can exhaust rate limits quickly and inflate costs.
 
 > [!WARNING]
-> Never hardcode your API key in source files. Use environment variables or a secrets manager instead:
-> ```python
-> import os
-> api_key=os.environ["OPENAI_API_KEY"]
-> ```
+> Never hardcode your API key in source files. Leave `api_key` out and set the `ONECRAWLER_API_KEY` environment variable, or pass `api_key=os.environ["OPENAI_API_KEY"]`.
+
+To extract from pages you already saved, use `Extractor(settings)`, or `onecrawler extract` on the command line.
 
 ### Supported Providers
 
@@ -391,19 +382,14 @@ if __name__ == "__main__":
 | **Ollama** | `base_url` (no key needed) | Any locally hosted model |
 
 > [!NOTE]
-> Set `base_url` on the `openai` provider to target any OpenAI-compatible server (llama.cpp, vLLM, LM Studio, LocalAI, …). `api_key` is optional for those keyless endpoints — it is only required for the real `api.openai.com` default.
+> Set `base_url` with the `openai` provider to target any OpenAI-compatible server (llama.cpp, vLLM, LM Studio, LocalAI, …). `api_key` is optional for those keyless endpoints — it is only required for the real `api.openai.com` default.
 
 ### Ollama Example
 
 ```python
 settings = Settings(
-    scraping_strategy="genai",
-    genai=LLMSettings(
-        provider="ollama",
-        model_name="llama3:8b",
-        base_url="http://localhost:11434/",
-        output_schema=ArticleSummary,
-    ),
+    llm=LLM("llama3:8b", provider="ollama", base_url="http://localhost:11434/"),
+    schema=ArticleSummary,
 )
 ```
 
@@ -415,31 +401,42 @@ settings = Settings(
 
 ---
 
-## Proxy Support
+## AI Navigation
 
-Attach one proxy or a rotating proxy pool directly to `Settings`.
+A `Navigator` lets its LLM plan a section's listing pages: which links are the items, which link is the next page, which control loads more. It asks once per kind of listing page, so the rest of the crawl costs no model calls.
 
 ```python
-from onecrawler import Settings, ProxySettings
+from onecrawler import LLM, Crawler, Navigator, Settings
 
+async with Crawler(Settings()) as crawler:
+    pages = await crawler.run(
+        "https://example.com/news",
+        # Only the items on list pages 2 to 5.
+        navigator=Navigator(llm=LLM("gpt-4o-mini"), pages=(2, 5)),
+    )
+```
+
+---
+
+## Proxy Support
+
+Give proxies as URLs; they are used in turn, and a proxy that keeps failing is left out.
+
+```python
+from onecrawler import Settings
 
 settings = Settings(
     proxies=[
-        ProxySettings(server="http://proxy-1.example:8080"),
-        ProxySettings(
-            server="http://proxy-2.example:8080",
-            username="user",
-            password="pass",
-        ),
+        "http://proxy-1.example:8080",
+        "http://user:pass@proxy-2.example:8080",
     ],
-    proxy_rotation_method="round_robin",
 )
 ```
 
-Use `proxies=[ProxySettings(...)]` for a single proxy (a one-element list), or add more entries with `proxy_rotation_method` for a pool.
+A failed page is tried again, through the next proxy, `retries` times (1 by default).
 
 > [!TIP]
-> `round_robin` rotation distributes requests evenly across your proxy pool. For rate-limited targets, pair this with a modest `concurrency` value and a `retry_delay` to avoid triggering bans.
+> For rate-limited targets, pair a proxy pool with a modest `concurrency` value to avoid triggering bans.
 
 ---
 
@@ -452,10 +449,13 @@ Use `proxies=[ProxySettings(...)]` for a single proxy (a one-element list), or a
 > Start with `SiteMap` before reaching for browser extraction. Sitemap-based discovery is faster, cheaper, and more complete on well-maintained sites. Fall back to `LinkExtractor` only when sitemaps are missing or stale.
 
 > [!TIP]
-> Use heuristic scraping (`scraping_strategy="heuristic"`) for bulk content extraction. Reserve GenAI extraction for cases where you genuinely need structured, schema-shaped output — it adds latency and cost at scale.
+> Use the default text extraction for bulk content. Reserve structured extraction for cases where you genuinely need schema-shaped output — it adds latency and cost at scale.
 
 > [!TIP]
-> If heuristic extraction returns `None` or very little on non-article pages (product listings, dashboards, docs), switch to `scraping_strategy="markdownify"`. It never returns empty for a rendered page, at the cost of including page chrome (nav, footers) in the output.
+> On non-article pages (product listings, dashboards, docs), the article extractor may keep only a fragment. Set `content="page"` to keep the whole page, and `exclude_selectors=["nav", "footer"]` to leave page chrome out.
+
+> [!NOTE]
+> `timeout` is in seconds (30 by default). Coming from an older release that took milliseconds, a value such as `30000` is refused with a message that says so.
 
 > [!CAUTION]
 > Respect `robots.txt` and a site's terms of service before crawling. Onecrawler does not enforce crawl policies automatically — you are responsible for staying within allowed access patterns.

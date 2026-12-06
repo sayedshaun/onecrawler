@@ -27,27 +27,26 @@ hide:
 </div>
 
 ```python
-from onecrawler import Settings, SiteMap, Scraper
-from onecrawler.utils import writter
+from onecrawler import Scraper, Settings, SiteMap
+from onecrawler.utils import writer
 
 
 async def main():
-    settings = Settings(include_link_patterns=["/news/*"], concurrency=10)
+    settings = Settings(concurrency=10)
 
-    sitemap = SiteMap(settings)
-    urls = await sitemap.run("https://example.com")
+    urls = await SiteMap(settings).run("https://example.com", include_urls=["/news/*"])
 
     async with Scraper(settings) as scraper:
-        results = await scraper.run(urls)  # [{"url": ..., "result": ...}, ...]
+        pages = await scraper.run(urls)  # [{"url": ..., "title": ..., "text": ...}, ...]
 
-    writter.dump_json(results, "output.json")
+    writer.dump_json(pages, "output.json")
 ```
 
 ## Why OneCrawler
 
 Many crawling projects start as small scripts and become hard to maintain once they
 need retries, concurrency, browser rendering, sitemap fallback, URL filtering, and
-structured extraction. OneCrawler gives those concerns a shared settings model and a
+structured extraction. OneCrawler gives those concerns one `Settings` object and a
 few focused async engines, so production scripts stay readable.
 
 <div class="grid cards" markdown>
@@ -65,17 +64,17 @@ few focused async engines, so production scripts stay readable.
 
     ---
 
-    Playwright-backed `shallow` and `deep` traversal for JavaScript-rendered pages and
-    sites without usable sitemaps.
+    Playwright-backed link discovery for JavaScript-rendered pages and sites without
+    usable sitemaps: the start page's links, or the whole site.
 
     [:octicons-arrow-right-24: Link extraction](packages/link-extraction.md)
 
--   :material-text-box-search:{ .lg .middle } __Heuristic & GenAI scraping__
+-   :material-text-box-search:{ .lg .middle } __Article text or typed data__
 
     ---
 
-    Fast trafilatura-based extraction by default, or a typed GenAI pipeline with a
-    Pydantic `output_schema` when you need structured fields.
+    The main text of each page by default, the whole page as Markdown, or a Pydantic
+    `schema` filled in by an LLM.
 
     [:octicons-arrow-right-24: Scraping engine](packages/scraping.md)
 
@@ -101,8 +100,8 @@ few focused async engines, so production scripts stay readable.
 
     ---
 
-    Fan requests across a proxy pool with round-robin rotation, shared by both the
-    sitemap layer and the browser engine.
+    Give a list of proxy URLs; they are used in turn by both the sitemap layer and
+    the browser, and one that keeps failing is left out for a while.
 
     [:octicons-arrow-right-24: Settings](packages/settings.md)
 
@@ -114,69 +113,66 @@ few focused async engines, so production scripts stay readable.
 
 ## Choosing the right tool
 
-| Goal | Recommended feature | Why |
+| Goal | Use | Why |
 | --- | --- | --- |
-| Collect most public URLs quickly | `SiteMap` | Uses `robots.txt`, common sitemap paths, nested sitemap indexes, and optional HTML fallback |
-| Inspect one listing page | shallow link extraction | Lower crawl cost and easier to reason about |
-| Explore a site section recursively | deep link extraction | Follows internal links until your settings limit |
-| Extract readable article text | heuristic scraping | Fast, deterministic, and does not require model calls |
-| Produce strongly typed output | GenAI scraping with a Pydantic schema | Best fit when downstream systems require a stable structured shape |
+| Collect most public URLs quickly | `SiteMap(settings).run(url)` | Uses `robots.txt`, common sitemap paths, nested sitemap indexes, and optional HTML fallback |
+| Inspect one listing page | `LinkExtractor` with `follow="page"` | Lower crawl cost and easier to reason about |
+| Explore a site section | `LinkExtractor` or `Crawler` with `follow="site"` | Follows same-site links up to `max_pages` |
+| Read the pages you already have | `Scraper` | Reads exactly the URLs you give, following no links |
+| Produce strongly typed output | `Settings(llm=LLM(...), schema=MyModel)` | Each result's `data` is an instance of your model |
 | Filter results by date, keywords, or topic | `onecrawler.filters` with `AND`/`OR`/`NOT` | Composable post-extraction filters keep only relevant content |
-| Avoid noisy crawls | `include_link_patterns` | Keeps discovery focused on URL paths you trust |
+| Avoid noisy crawls | `include_urls=["/news/*"]` | Keeps discovery focused on URL paths you trust |
 
 ## The full workflow
 
 Start with sitemap discovery whenever possible — it is the fastest, cleanest, and
 least expensive way to collect URLs. If the site has no useful sitemap, use
-`LinkExtractor` (`shallow` for one page, `deep` for recursive traversal), then pass the
-final URL list to `Scraper`.
+`LinkExtractor`, then pass the final URL list to `Scraper`.
 
 ```python
-from onecrawler import Settings, LinkExtractor, Scraper
-from onecrawler.utils import writter
+import asyncio
+
+from onecrawler import LinkExtractor, Scraper, Settings
+from onecrawler.utils import writer
 
 
 async def main():
-    settings = Settings(
-        link_extraction_limit=500,
-        include_link_patterns=["/news/*"],
-        concurrency=10,
-    )
+    settings = Settings(concurrency=10)
 
-    async with LinkExtractor(settings) as extractor:
-        urls = await extractor.run("https://example.com")
-        print(f"Found {len(urls)} URLs")
+    async with LinkExtractor(settings) as links:
+        urls = await links.run(
+            "https://example.com", max_pages=500, include_urls=["/news/*"]
+        )
+    print(f"Found {len(urls)} URLs")
 
     async with Scraper(settings) as scraper:
-        results = await scraper.run(urls)
-        print(f"Scraped {len(results)} pages")
+        pages = await scraper.run(urls)
 
-    writter.dump_json(results, "output.json")
+    failed = [page for page in pages if page["error"]]
+    print(f"Read {len(pages) - len(failed)} pages, {len(failed)} failed")
+    writer.dump_json(pages, "output.json")
 
 
 if __name__ == "__main__":
-    import asyncio
-
     asyncio.run(main())
 ```
 
 !!! warning "Crawling needs boundaries"
-    Always set reasonable limits, filters, retries, and concurrency. Clear crawl
-    boundaries protect both your job and the target site.
+    Always set `max_pages`, `include_urls`, `retries`, and `concurrency` to values
+    that suit the target. Clear crawl boundaries protect both your job and the site.
 
 ## Production principles
 
 - **Prefer sitemaps before crawling pages.** They are faster, friendlier to target
   sites, and usually more complete than what a browser can discover from navigation.
-- **Constrain every job.** Set `link_extraction_limit`, `include_link_patterns`,
-  `concurrency`, `request_timeout`, and `max_retries` explicitly so a crawl behaves
+- **Constrain every job.** Pass `max_pages` and `include_urls` to each crawl, and set
+  `concurrency`, `timeout`, and `retries` in `Settings`, so a crawl behaves
   predictably when the target site changes.
-- **Use heuristic scraping by default.** It is cheaper and more repeatable; move to
-  GenAI only when you need semantic interpretation, field normalization, or a typed
-  Pydantic schema.
+- **Read text by default.** It is cheaper and more repeatable; add an `llm` and a
+  `schema` only when you need typed fields, or run `Extractor` over saved pages
+  later.
 - **Treat browser crawling as the heavier tool.** It is useful for JavaScript-rendered
-  pages and dynamic link discovery, but has more moving parts than sitemap parsing or
-  direct HTTP fetching.
+  pages and dynamic link discovery, but has more moving parts than sitemap parsing.
 
 ## Where to next
 
@@ -206,12 +202,12 @@ if __name__ == "__main__":
 
     [:octicons-arrow-right-24: Configuration](configuration.md)
 
--   :material-api:{ .lg .middle } __API reference__
+-   :material-swap-horizontal:{ .lg .middle } __Migrating__
 
     ---
 
-    Public classes and functions exported from `onecrawler`.
+    Coming from the old settings names? Every old name and what replaces it.
 
-    [:octicons-arrow-right-24: API reference](api-reference.md)
+    [:octicons-arrow-right-24: Migration guide](migration.md)
 
 </div>

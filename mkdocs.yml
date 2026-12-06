@@ -150,6 +150,7 @@ nav:
   - Reference:
     - API Reference: api-reference.md
     - Troubleshooting: troubleshooting.md
+    - Migration Guide: migration.md
 
 # Customization
 extra:

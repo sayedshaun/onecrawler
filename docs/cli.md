@@ -11,7 +11,7 @@ writing a script. It drives the same `Crawler`, `LinkExtractor`, `Scraper` and
 ```bash
 pip install onecrawler
 onecrawler install-browser          # once per machine: downloads Chromium
-onecrawler crawl https://quotes.toscrape.com -n 10
+onecrawler crawl https://example.com -n 10
 ```
 
 `python -m onecrawler` works the same wherever the `onecrawler` command is not
@@ -53,49 +53,52 @@ onecrawler crawl https://example.com -n 50 | jq -r '.title'
 onecrawler links https://example.com -i '/blog/*' > urls.txt
 
 # Re-extract a list of pages
-onecrawler scrape $(cat urls.txt) -x markdownify -o pages.json
+onecrawler scrape $(cat urls.txt) --content page -o pages.json
 ```
 
 ## Options
 
 | Option | Commands | Maps to | Default |
 |--------|----------|---------|---------|
-| `-n`, `--limit` | crawl, links, sitemap | `link_extraction_limit` (sitemap: `sitemap.max_pages`) | 50; none for crawl with `--pages` (sitemap: 500) |
-| `-c`, `--concurrency` | crawl, links, scrape | `concurrency` | 10 |
-| `-s`, `--strategy deep\|shallow` | crawl, links | `link_extraction_strategy` | `deep` |
-| `-i`, `--include PATTERN` | crawl, links | `include_link_patterns` | none |
-| `-e`, `--exclude PATTERN` | crawl, links | `exclude_link_patterns` | none |
-| `-x`, `--extractor heuristic\|markdownify` | crawl, scrape | `scraping_strategy` | `heuristic` |
-| `-f`, `--format json\|markdown` | crawl, scrape | `scraping_output_format` | `json` |
-| `--exclude-selector CSS` | crawl, scrape | `exclude_selectors` | none |
-| `--strip-links` | crawl, scrape | `strip_links` | off |
-| `-t`, `--timeout SECONDS` | crawl, links, scrape | `browser_settings.timeout` | 30 |
-| `--show-browser` | crawl, links, scrape | `browser_settings.headless = False` | off |
-| `--html` | crawl, scrape | `keep_html` | off |
-| `--ai-model MODEL` | crawl | `navigator` | none: follow every link |
-| `--ai-base-url`, `--ai-api-key` | crawl | `navigator` | OpenAI's API |
-| `--load-more CLICKS` | crawl | `max_load_more` | 20 |
-| `--pages FIRST-LAST` | crawl | `listing_pages` | every page |
+| `-n`, `--limit` | crawl, links, sitemap | `run(max_pages=...)` (sitemap: `run(max_urls=...)`) | 50; none for crawl with `--pages` (sitemap: 500) |
+| `-c`, `--concurrency` | crawl, links, scrape | `Settings(concurrency=...)` | 10 |
+| `--follow site\|page` | crawl, links | `run(follow=...)` | `site` |
+| `-i`, `--include PATTERN` | crawl, links, sitemap | `run(include_urls=...)` | none |
+| `-e`, `--exclude PATTERN` | crawl, links | `run(exclude_urls=...)` | none |
+| `--content article\|page` | crawl, scrape | `Settings(content=...)` | `article` |
+| `--exclude-selector CSS` | crawl, scrape | `Settings(exclude_selectors=...)` | none |
+| `--strip-links` | crawl, scrape | `Settings(strip_links=True)` | off |
+| `-t`, `--timeout SECONDS` | crawl, links, scrape | `Settings(timeout=...)` | 30 |
+| `--show-browser` | crawl, links, scrape | `Browser(headless=False)` | off |
+| `--html` | crawl, scrape | `Settings(keep_html=True)` | off |
+| `--llm MODEL` | crawl | `run(navigator=Navigator(llm=LLM(MODEL)))` | none: follow every link |
+| `--llm-base-url`, `--llm-api-key` | crawl | `LLM(base_url=..., api_key=...)` | OpenAI's API |
+| `--load-more CLICKS` | crawl | `Navigator(max_load_more=...)` | 20 |
+| `--pages FIRST-LAST` | crawl | `Navigator(pages=(FIRST, LAST))` | every page |
 | `-o`, `--output FILE` | all but install-browser | | stdout |
 | `--json` | all but install-browser | | off |
 | `-v` | all but install-browser | | latest results only |
-| `-vv`, `-vvv` | all but install-browser | `logging_level` INFO, DEBUG | warnings |
-| `-q`, `--quiet` | all but install-browser | `logging_level` ERROR | |
+| `-vv`, `-vvv` | all but install-browser | library logs at INFO, DEBUG | warnings |
+| `-q`, `--quiet` | all but install-browser | library logs at ERROR | |
 
 `--include` and `--exclude` take wildcards matched against the URL path and can
 be given more than once.
 
+A page that fails is listed with ✗ and why, and saved with its `error` set; the
+summary counts the pages read and warns about the ones that failed.
+
 !!! note "Library-first, CLI for the common case"
-    Proxies and human-behavior simulation need the Python API.
+    Proxies, `Browser(human=True)` and a `schema` during the crawl need the Python
+    API.
 
 ## Crawling a Section with a Model
 
 Without a model, a crawl follows every same-site link: menus, sidebars and "most
-read" boxes lead it out of the section you started in. With `--ai-model`, a model
+read" boxes lead it out of the section you started in. With `--llm`, a model
 plans the crawl instead:
 
 ```bash
-onecrawler crawl https://example.com/politics -n 200 --ai-model gpt-4o-mini -o pages.jsonl
+onecrawler crawl https://example.com/politics -n 200 --llm gpt-4o-mini -o pages.jsonl
 ```
 
 For each kind of listing page (a section front, its page 2, a sub-section), the model
@@ -124,7 +127,7 @@ checks out on the start page, the crawl falls back to following every link.
 To keep only some pages of the list, give `--pages`:
 
 ```bash
-onecrawler crawl https://example.com/politics --ai-model gpt-4o-mini --pages 10-15
+onecrawler crawl https://example.com/politics --llm gpt-4o-mini --pages 10-15
 ```
 
 Pages are counted from the URL you start at, along its next-page link; on a list that
@@ -145,12 +148,12 @@ to them. The model is called through an OpenAI-compatible API: OpenAI's own, or
 any server that offers one:
 
 ```bash
-onecrawler crawl https://example.com/politics --ai-model my-model \
-    --ai-base-url http://localhost:8080/v1 -c 1
+onecrawler crawl https://example.com/politics --llm my-model \
+    --llm-base-url http://localhost:8080/v1 -c 1
 ```
 
-The key is read from `--ai-api-key` or `ONECRAWLER_API_KEY`; a server that needs
-none takes none. How well the plan fits
+The model is called with temperature 0. The key is read from `--llm-api-key` or
+`ONECRAWLER_API_KEY`; a server that needs none takes none. How well the plan fits
 depends on the model: a small one may miss part of a list's layout.
 
 ## Structured Data with a Model
@@ -177,9 +180,10 @@ class Section(BaseModel):
     stories: list[Story]
 ```
 
-Each page gives one line: `{"url": ..., "result": {...}}`, or `{"url": ..., "error":
-...}` for a page the model failed on, so no page goes missing without a reason. A
-crawl that ran without `--html` works too; the model then reads the page's text.
+Each page gives one line with the same keys as a crawl result: the extracted fields
+under `data`, or under `error` why the model gave none, so no page goes missing
+without a reason. A page saved with `--html` is read as `--content` says; a crawl
+that ran without `--html` works too, and the model then reads the page's text.
 
 The crawl stays as fast as without a model, and saved pages can be extracted again,
 with a better model or another schema, without crawling the site again.
@@ -192,9 +196,10 @@ with a better model or another schema, without crawling the site again.
 | `--base-url` | Your own server: llama.cpp, vLLM or another OpenAI-compatible one, or Ollama | |
 | `--api-key` | The provider's key; also read from `ONECRAWLER_API_KEY` | |
 | `--temperature` | `0` for the same answer every run | the model's |
-| `-t`, `--timeout` | Seconds to wait for one reply | the provider's |
+| `-t`, `--timeout` | Seconds to wait for one reply | 120 |
 | `-c`, `--concurrency` | Pages sent to the model at once; `1` for a local server with one slot | 2 |
-| `--retries` | Model calls per page before it counts as failed | 2 |
+| `--retries` | Times to ask again after a reply that does not fit | 1 |
+| `--content article\|page` | Which text of a page saved with `--html` the model reads | `article` |
 
 A local model, keyless:
 

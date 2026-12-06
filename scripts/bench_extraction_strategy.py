@@ -1,30 +1,22 @@
-"""Benchmark 'heuristic' (trafilatura) vs 'markdownify' extraction, live.
+"""Compare content="article" with content="page" on the same live pages.
 
-Discovers a shared URL set once via SiteMap (falling back to a
-shallow LinkExtractor if sitemap discovery finds nothing), then scrapes the
-SAME pages with both strategies so the comparison is apples-to-apples, and
-reports:
+Finds a shared URL set once with SiteMap (falling back to the start page's links
+when the site has no sitemap), reads the SAME pages both ways, and reports:
 
-    - success rate (non-None / non-empty result)
-    - "likely-failed" rate: extracted text shorter than --min-chars, which is
-      the symptom trafilatura shows on non-article pages (e.g. it grabbing
-      only a cookie banner instead of real content)
-    - average/median extracted length
+    - success rate (a result with text)
+    - "likely-failed" rate: text shorter than --min-chars, the sign of an article
+      extractor that kept only a cookie banner on a page with no article
+    - how often "article" fell back to the whole page
+    - average/median text length
     - wall-clock and throughput
 
-Defaults to https://quotes.toscrape.com, a free site built for scraping
-practice, so you only need to pass --limit/--concurrency. Pass --url to
-target a different site.
+Defaults to https://quotes.toscrape.com, a free site built for scraping practice.
 
 Usage:
-    python scripts/bench_extraction_strategy.py [--url <url>] [--limit N]
+    uv run python scripts/bench_extraction_strategy.py [--url <url>] [--limit N]
         [--concurrency N] [--min-chars N]
 
-Example:
-    python scripts/bench_extraction_strategy.py --limit 20
-
-Requires a working Playwright/Chromium install (python -m playwright install
-chromium). Both strategies are non-LLM, so no API key is needed.
+Needs Chromium for Playwright (uv run playwright install chromium); no API key.
 """
 
 import argparse
@@ -66,66 +58,35 @@ def parse_args():
 
 
 async def discover_urls(url, limit, concurrency):
-    """Sitemap first (matches onecrawler's recommended workflow); shallow link
-    extraction as a fallback when a site has no usable sitemap."""
-    settings = Settings(
-        link_extraction_limit=limit,
-        concurrency=concurrency,
-        show_progress=False,
-        logging_level=None,
-    )
+    """Sitemap first; the start page's links when a site has no usable sitemap."""
+    settings = Settings(concurrency=concurrency)
 
-    sitemap = SiteMap(settings)
-    urls = await sitemap.run(url)
+    urls = await SiteMap(settings).run(url, max_urls=limit)
     if urls:
-        return urls[:limit], "sitemap"
+        return urls, "sitemap"
 
-    settings.link_extraction_strategy = "shallow"
     async with LinkExtractor(settings) as extractor:
-        urls = await extractor.run(url)
-    return urls[:limit], "shallow link extraction"
+        urls = await extractor.run(url, max_pages=limit, follow="page")
+    return urls, "the start page's links"
 
 
-def extract_text(result):
-    """Normalizes a strategy's result shape to plain text for measurement.
-
-    Heuristic (json format) returns a dict with a 'text' key; markdownify returns a
-    plain markdown string.
-    """
-    if result is None:
-        return None
-    if isinstance(result, dict):
-        return result.get("text") or result.get("raw_text") or ""
-    return str(result)
-
-
-async def run_strategy(strategy, urls, concurrency, output_format="json"):
-    settings = Settings(
-        scraping_strategy=strategy,
-        scraping_output_format=output_format if strategy == "heuristic" else "json",
-        concurrency=concurrency,
-        show_progress=False,
-        logging_level=None,
-    )
+async def run_content(content, urls, concurrency):
+    settings = Settings(content=content, concurrency=concurrency)
 
     start = time.perf_counter()
     async with Scraper(settings) as scraper:
-        results = await scraper.run(urls)
+        pages = await scraper.run(urls)
     elapsed = time.perf_counter() - start
 
-    by_url = {item["url"]: item["result"] for item in results}
-    per_url = []
-    for u in urls:
-        result = by_url.get(u)
-        text = extract_text(result)
-        per_url.append(
-            {
-                "url": u,
-                "length": len(text) if text is not None else 0,
-                "success": text is not None and len(text) > 0,
-            }
-        )
-
+    per_url = [
+        {
+            "url": page["url"],
+            "length": len(page["text"] or ""),
+            "success": bool(page["text"]),
+            "fell_back": content == "article" and page["content"] == "page",
+        }
+        for page in pages
+    ]
     return per_url, elapsed
 
 
@@ -139,6 +100,7 @@ def report(label, per_url, elapsed, total_urls, min_chars):
     avg_len = statistics.mean(lengths) if lengths else 0
     median_len = statistics.median(lengths) if lengths else 0
     rate = total_urls / elapsed if elapsed else 0.0
+    fell_back = sum(r["fell_back"] for r in per_url)
 
     print(f"\n[{label}]")
     print(
@@ -148,6 +110,7 @@ def report(label, per_url, elapsed, total_urls, min_chars):
         f"  likely-failed rate : {failed_rate:.0f}%  "
         f"({len(likely_failed)}/{total_urls} shorter than {min_chars} chars)"
     )
+    print(f"  fell back to page  : {fell_back}/{total_urls}")
     print(f"  avg length         : {avg_len:.0f} chars")
     print(f"  median length      : {median_len:.0f} chars")
     print(f"  wall-clock         : {elapsed:.2f} s")
@@ -164,30 +127,10 @@ async def main():
         return
     print(f"Discovered {len(urls)} URL(s) via {method}")
 
-    print(f"\nScraping {len(urls)} page(s) with 'heuristic' (trafilatura)...")
-    heuristic_per_url, heuristic_elapsed = await run_strategy(
-        "heuristic", urls, args.concurrency
-    )
-
-    print(f"Scraping {len(urls)} page(s) with 'markdownify'...")
-    markdownify_per_url, markdownify_elapsed = await run_strategy(
-        "markdownify", urls, args.concurrency
-    )
-
-    report(
-        "heuristic (trafilatura)",
-        heuristic_per_url,
-        heuristic_elapsed,
-        len(urls),
-        args.min_chars,
-    )
-    report(
-        "markdownify",
-        markdownify_per_url,
-        markdownify_elapsed,
-        len(urls),
-        args.min_chars,
-    )
+    for content in ("article", "page"):
+        print(f"Reading {len(urls)} page(s) with content={content!r}...")
+        per_url, elapsed = await run_content(content, urls, args.concurrency)
+        report(content, per_url, elapsed, len(urls), args.min_chars)
 
 
 if __name__ == "__main__":
