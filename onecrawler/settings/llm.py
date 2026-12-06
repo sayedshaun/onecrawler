@@ -2,7 +2,7 @@ import os
 from dataclasses import KW_ONLY, dataclass
 from typing import Any, Literal, Optional
 
-PROVIDERS = ("openai", "google", "ollama")
+PROVIDERS = ("openai", "google", "ollama", "anthropic")
 
 # Read when no api_key is given, so a key need not be written into code.
 API_KEY_VARIABLE = "ONECRAWLER_API_KEY"
@@ -18,7 +18,8 @@ class LLM:
             the ``"openai"`` provider: llama.cpp, vLLM, LM Studio, z.ai and others.
         api_key (Optional[str]): The key; falls back to the ``ONECRAWLER_API_KEY``
             environment variable. A keyless server needs none.
-        provider (Literal["openai", "google", "ollama"]): How to talk to the server.
+        provider (Literal["openai", "google", "ollama", "anthropic"]): How to talk to
+            the server.
         timeout (Optional[float]): Seconds for one call, retries on 429 and 5xx
             errors included. ``None`` sets no limit.
         think (bool): Whether to ask a reasoning model to think first.
@@ -30,7 +31,7 @@ class LLM:
     _: KW_ONLY
     base_url: Optional[str] = None
     api_key: Optional[str] = None
-    provider: Literal["openai", "google", "ollama"] = "openai"
+    provider: Literal["openai", "google", "ollama", "anthropic"] = "openai"
     timeout: Optional[float] = 120
     think: bool = False
     options: Optional[dict[str, Any]] = None

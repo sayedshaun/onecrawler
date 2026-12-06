@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from ..crawler.scraper.genai.calls import LLMConfigurationError
 from ..extractor import Extractor, to_json
 from ..settings import LLM, Settings
+from ..settings.llm import PROVIDERS
 from .commands import (
     Content,
     JsonOutput,
@@ -31,10 +32,7 @@ from .errors import CommandFailed, run
 _MODEL = "Model"
 
 
-class Provider(str, Enum):
-    openai = "openai"
-    google = "google"
-    ollama = "ollama"
+Provider = Enum("Provider", {name: name for name in PROVIDERS}, type=str)
 
 
 @app.command()

@@ -120,6 +120,7 @@ llm = LLM("gpt-4o-mini")                                    # OpenAI, key from O
 llm = LLM("my-model", base_url="http://localhost:8080/v1")  # any OpenAI-compatible server
 llm = LLM("gemini-2.5-flash", provider="google", api_key="...")
 llm = LLM("llama3:8b", provider="ollama", base_url="http://localhost:11434/")
+llm = LLM("claude-haiku-5-5", provider="anthropic", api_key="...")
 ```
 
 | Field | Default | Use it for |
@@ -127,7 +128,7 @@ llm = LLM("llama3:8b", provider="ollama", base_url="http://localhost:11434/")
 | `name` | required | The model name the server knows; the one positional argument |
 | `base_url` | `None` | The server. Any OpenAI-compatible URL works with `"openai"`: llama.cpp, vLLM, LM Studio and others |
 | `api_key` | `None` | The key; falls back to the `ONECRAWLER_API_KEY` environment variable. A keyless server needs none |
-| `provider` | `"openai"` | `"openai"`, `"google"` or `"ollama"` |
+| `provider` | `"openai"` | `"openai"`, `"google"`, `"ollama"` or `"anthropic"`. `"openai"` also covers any OpenAI-compatible service, such as Groq, DeepSeek, Mistral, OpenRouter or Together, through `base_url` |
 | `timeout` | `120` | Seconds for one call, retries on 429 and 5xx included. `None` sets no limit; `Settings.timeout` covers only page loads |
 | `think` | `False` | Ask a reasoning model to think first |
 | `options` | `None` | Sent with every call: `temperature` and `reasoning_effort` |
@@ -135,12 +136,15 @@ llm = LLM("llama3:8b", provider="ollama", base_url="http://localhost:11434/")
 - **Deterministic output:** `options={"temperature": 0}` gives the same answer on
   every run (OpenAI's reasoning models reject it, so it is not the default).
 - **Schemas:** the schema goes to the provider with the request, as `response_format`
-  for OpenAI-compatible servers and `responseJsonSchema` for Gemini, and is also
+  for OpenAI-compatible servers, `responseJsonSchema` for Gemini and a JSON-schema
+  output format for Anthropic, and is also
   written into the prompt. Field descriptions are read by the model: say what a field
   holds, such as "the date the page was published, not a date it mentions".
 - **Rate limits:** a call answered with 429 or a 5xx error is tried again up to 3
   times, honouring the server's `Retry-After`. Calls go through
   [deepharness](https://github.com/sayedshaun/deepharness).
+- **Gemini and Anthropic** take no `base_url` or `temperature`; either is left out
+  with a warning.
 - **Ollama context:** Ollama's OpenAI-compatible endpoint ignores `num_ctx`; set a
   larger context on the model or server, or long pages are cut off.
 - A key, model or URL the provider refuses (401, 403, 404) raises

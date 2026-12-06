@@ -206,7 +206,7 @@ with a better model or another schema, without crawling the site again.
 |--------|---------|---------|
 | `--schema FILE.py:CLASS` | The pydantic model to extract | required |
 | `-m`, `--model` | Model name | required |
-| `-p`, `--provider` | `openai`, `google` or `ollama` | `openai` |
+| `-p`, `--provider` | `openai`, `google`, `ollama` or `anthropic` | `openai` |
 | `--base-url` | Your own server: llama.cpp, vLLM or another OpenAI-compatible one, or Ollama | |
 | `--api-key` | The provider's key; also read from `ONECRAWLER_API_KEY` | |
 | `--temperature` | `0` for the same answer every run | the model's |
