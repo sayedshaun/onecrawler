@@ -4,13 +4,12 @@ from dataclasses import replace
 from typing import AsyncGenerator, Callable, Dict, List, Literal, Optional, Tuple
 from urllib.parse import urlparse
 
-from ..browser import GoogleChrome, close_quietly
+from ..browser import close_quietly
 from ..settings.crawler import Settings
 from ..settings.llm import LLM
 from ..settings.navigator import Navigator as NavigatorSettings
 from ..filters import AND, by_date
-from .base import BaseEngine
-from .engine import start_browser
+from .engine import ReadingEngine
 from .link.helper import (
     act_human_after_parse,
     act_human_before_parse,
@@ -418,7 +417,7 @@ class CrawlerRuntime(CrawlRuntime):
             await self.scheduler.add(link, priority=priority)
 
 
-class Crawler(BaseEngine):
+class Crawler(ReadingEngine):
     """Crawls a site from a start URL and reads each page it keeps.
 
     Results have the same keys as ``Scraper``'s. Which pages a crawl visits is given
@@ -434,28 +433,15 @@ class Crawler(BaseEngine):
     """
 
     def __init__(self, settings: Settings):
-        super().__init__()
-        self.settings = settings
-        self.browser: Optional[GoogleChrome] = None
-        self.reader: Optional[PageReader] = None
+        super().__init__(settings)
         self._planners: Dict[int, Tuple[LLM, ModelManager]] = {}
 
-    async def start(self):
-        """Starts the browser, and the LLM client when a schema is set."""
-        self._closed = False
-        self.reader = PageReader(self.settings)
-        self.browser = start_browser(self.settings)
-        await self.browser.start()
-
     async def close(self):
-        """Closes the LLM clients and the browser."""
-        if self.reader:
-            await self.reader.close()
+        """Closes the navigator's LLM clients, then the reader and the browser."""
         for _, planner in self._planners.values():
             await planner.close()
         self._planners.clear()
-        if self.browser:
-            await self.browser.close()
+        await super().close()
 
     async def run(
         self,

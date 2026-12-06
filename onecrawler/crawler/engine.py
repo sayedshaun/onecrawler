@@ -30,7 +30,31 @@ def start_browser(settings: Settings) -> GoogleChrome:
     )
 
 
-class Scraper(BaseEngine):
+class ReadingEngine(BaseEngine):
+    """An engine that loads pages in a browser and reads each into a result."""
+
+    def __init__(self, settings: Settings):
+        super().__init__()
+        self.settings = settings
+        self.browser: Optional[GoogleChrome] = None
+        self.reader: Optional[PageReader] = None
+
+    async def start(self):
+        """Starts the browser, and the LLM client when a schema is set."""
+        self._closed = False
+        self.reader = PageReader(self.settings)
+        self.browser = start_browser(self.settings)
+        await self.browser.start()
+
+    async def close(self):
+        """Closes the LLM client and the browser."""
+        if self.reader:
+            await self.reader.close()
+        if self.browser:
+            await self.browser.close()
+
+
+class Scraper(ReadingEngine):
     """Reads the pages you name, and only those.
 
     Each page gives one result with the same keys whatever the settings: ``url``,
@@ -48,25 +72,8 @@ class Scraper(BaseEngine):
     """
 
     def __init__(self, settings: Settings):
-        super().__init__()
-        self.settings = settings
-        self.browser: Optional[GoogleChrome] = None
-        self.reader: Optional[PageReader] = None
+        super().__init__(settings)
         self.semaphore = asyncio.Semaphore(settings.concurrency)
-
-    async def start(self):
-        """Starts the browser, and the LLM client when a schema is set."""
-        self._closed = False
-        self.reader = PageReader(self.settings)
-        self.browser = start_browser(self.settings)
-        await self.browser.start()
-
-    async def close(self):
-        """Closes the LLM client and the browser."""
-        if self.reader:
-            await self.reader.close()
-        if self.browser:
-            await self.browser.close()
 
     async def stream(self, urls: Urls) -> AsyncGenerator[dict, None]:
         """Yields each page's result as it is done, in the order they finish.

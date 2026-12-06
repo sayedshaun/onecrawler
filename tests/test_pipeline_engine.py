@@ -102,8 +102,8 @@ class TestCrawler:
         crawler = Crawler(settings)
 
         with (
-            patch("onecrawler.crawler.crawl.start_browser") as start_browser,
-            patch("onecrawler.crawler.crawl.PageReader") as reader_cls,
+            patch("onecrawler.crawler.engine.start_browser") as start_browser,
+            patch("onecrawler.crawler.engine.PageReader") as reader_cls,
         ):
             start_browser.return_value = AsyncMock()
             await crawler.start()

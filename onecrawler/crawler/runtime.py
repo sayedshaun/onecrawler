@@ -18,8 +18,8 @@ logger = logging.getLogger(__name__)
 
 
 class CrawlRuntime:
-    """Runs ``concurrency`` workers over one site until ``max_links`` results or no
-    URLs are left; a subclass says what a worker does with each page it loads.
+    """Runs ``concurrency`` workers over one site until ``max_links`` results or no URLs
+    are left; a subclass says what a worker does with each page it loads.
 
     A runtime serves a single crawl; make a new one for the next.
     """
@@ -115,8 +115,8 @@ class CrawlRuntime:
                 await self._release_worker_slot()
 
     async def _next_url(self) -> Optional[str]:
-        """The next URL, or None when there is none yet; the crawl stops once no URL
-        is left and no worker is busy."""
+        """The next URL, or None when there is none yet; the crawl stops once no URL is
+        left and no worker is busy."""
         url = await self.scheduler.next()
         async with self._active_lock:
             if url is None:
