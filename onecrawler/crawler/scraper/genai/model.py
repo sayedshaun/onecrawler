@@ -96,7 +96,7 @@ class ModelManager:
     @classmethod
     def from_llm(
         cls, llm: LLMSettings, schema: type[BaseModel] | None = None
-    ) -> "ModelManager":
+    ) -> ModelManager:
         """The model ``llm`` names, asked for replies that fit ``schema``."""
         return cls(
             schema=schema,
@@ -208,7 +208,7 @@ class ModelManager:
     async def close(self) -> None:
         await self.model.aclose()
 
-    async def __aenter__(self) -> "ModelManager":
+    async def __aenter__(self) -> ModelManager:
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> None:

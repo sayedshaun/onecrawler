@@ -29,7 +29,7 @@ async def close_quietly(target) -> None:
     """
     try:
         await asyncio.wait_for(target.close(), CLOSE_TIMEOUT)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         logger.warning(
             "A %s did not close within %.0f s; leaving it behind",
             type(target).__name__,

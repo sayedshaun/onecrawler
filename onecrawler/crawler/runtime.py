@@ -250,7 +250,7 @@ class CrawlRuntime:
             while True:
                 try:
                     item = await asyncio.wait_for(self.stream_queue.get(), timeout=0.5)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     if all(task.done() for task in tasks) and self.stream_queue.empty():
                         break
                     continue

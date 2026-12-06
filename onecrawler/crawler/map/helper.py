@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from urllib.parse import urlparse, urlunparse
 
 SITEMAP_NS = {
@@ -39,9 +39,7 @@ class URLRecord:
     lastmod: str | None = None
     changefreq: str | None = None
     priority: str | None = None
-    discovered_at: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat()
-    )
+    discovered_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
 def normalize_url(url: str) -> str:

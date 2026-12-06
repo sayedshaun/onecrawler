@@ -161,7 +161,7 @@ class HTTPClient:
                         f"Cf-Mitigated: {resp.headers.get('Cf-Mitigated', 'none')}"
                     )
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 self.proxy_pool.failed(proxy)
                 logger.warning(f"Timeout for {url} (attempt {attempt})")
             except Exception as e:
